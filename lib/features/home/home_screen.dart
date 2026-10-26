@@ -1,0 +1,92 @@
+import 'package:flutter/material.dart';
+
+import '../../app/navigation/app_navigation.dart';
+import '../../app/theme/theme_controller.dart';
+import '../../shared/widgets/app_button.dart';
+import '../../shared/widgets/app_scaffold.dart';
+import '../competition/presentation/competition_screen.dart';
+import '../competition/presentation/preview_session.dart';
+import '../create_competition/create_competition_screen.dart';
+import '../settings/settings_screen.dart';
+import 'archive_screen.dart';
+
+class HomeScreen extends StatelessWidget {
+  const HomeScreen({
+    super.key,
+    required this.session,
+    required this.themeController,
+  });
+  final PreviewSession session;
+  final ThemeController themeController;
+
+  Future<void> _create(BuildContext context) async {
+    final competition = await AppNavigation.open<CompetitionPreview>(
+      context,
+      const CreateCompetitionScreen(),
+    );
+    if (competition == null) return;
+    session.add(competition);
+    if (context.mounted) {
+      AppNavigation.open(
+        context,
+        CompetitionScreen(session: session, competition: competition),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: session,
+    builder: (context, child) => AppScaffold(
+      title: 'My Competitions',
+      showBack: false,
+      actions: [
+        IconButton(
+          tooltip: 'App Settings',
+          icon: const Icon(Icons.settings_outlined),
+          onPressed: () => AppNavigation.open(
+            context,
+            SettingsScreen(themeController: themeController),
+          ),
+        ),
+      ],
+      footer: AppButton(
+        label: '+ New Competition',
+        onPressed: () => _create(context),
+      ),
+      children: [
+        const ChoiceCard(
+          title: 'Active',
+          subtitle: 'Your ongoing competitions',
+          selected: true,
+        ),
+        if (!session.competitions.any((item) => !item.finished))
+          const InfoPanel(
+            'No competitions yet. Create your first competition to get started.',
+          ),
+        for (final competition in session.competitions.where(
+          (item) => !item.finished,
+        ))
+          ChoiceCard(
+            title: competition.name,
+            subtitle:
+                '${competition.game} • ${competition.chess
+                    ? 'Swiss'
+                    : competition.freePlay
+                    ? 'Free Play'
+                    : '${competition.teamSize}v${competition.teamSize}'}',
+            onTap: () => AppNavigation.open(
+              context,
+              CompetitionScreen(session: session, competition: competition),
+            ),
+          ),
+        ChoiceCard(
+          title: 'Completed',
+          subtitle: 'Open archive',
+          onTap: () =>
+              AppNavigation.open(context, ArchiveScreen(session: session)),
+        ),
+      ],
+    ),
+  );
+}

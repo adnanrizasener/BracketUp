@@ -1,5 +1,8 @@
 import 'dart:io';
 
+import 'data/tournament_database.dart';
+import 'data/tournament_repository.dart';
+
 import 'package:flutter/material.dart';
 
 import 'app/navigation/app_navigation.dart';
@@ -30,7 +33,15 @@ class MyApp extends StatefulWidget {
 class _MyAppState extends State<MyApp> {
   late final ThemeController _theme =
       widget.themeController ?? ThemeController();
-  late final PreviewSession _session = widget.session ?? PreviewSession();
+  late final PreviewSession _session =
+      widget.session ??
+      PreviewSession(repository: TournamentRepository(TournamentDatabase()));
+
+  @override
+  void initState() {
+    super.initState();
+    _session.load();
+  }
 
   @override
   void dispose() {

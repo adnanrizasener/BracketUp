@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../data/standings.dart';
 import '../../../app/navigation/app_navigation.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/app_scaffold.dart';
@@ -164,71 +165,82 @@ class _CompetitionScreenState extends State<CompetitionScreen> {
     },
   );
 
-  Widget _overview() => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      StatCards({
-        'Players': '${competition.players.length}',
-        'Matches': competition.referenceData
-            ? (competition.freePlay
-                  ? '18'
-                  : competition.chess
-                  ? '3 rounds'
-                  : '42')
-            : '${competition.matches.length}',
-        if (competition.season) 'Min. games': '10',
-      }),
-      const SizedBox(height: 16),
-      if (competition.referenceData && competition.season) ...[
-        const ChoiceCard(
-          title: 'Leader: Mehmet',
-          subtitle: '2.33 PPM • Eligible',
-        ),
+  Widget _overview() {
+    final eligible = calculateStandings(competition)
+        .where((row) => row.seasonEligible)
+        .toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StatCards({
+          'Players': '${competition.players.length}',
+          'Matches': competition.referenceData
+              ? (competition.freePlay
+                    ? '18'
+                    : competition.chess
+                    ? '3 rounds'
+                    : '42')
+              : '${competition.matches.length}',
+          if (competition.season) 'Min. games': '10',
+        }),
         const SizedBox(height: 16),
+        if (competition.season &&
+            (competition.referenceData || eligible.isNotEmpty)) ...[
+          ChoiceCard(
+            title:
+                'Leader: ${competition.referenceData ? 'Mehmet' : eligible.first.player.name}',
+            subtitle:
+                '${competition.referenceData ? '2.33' : eligible.first.ppm.toStringAsFixed(2)} PPM \u2022 Eligible',
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (competition.finished)
+          AppButton(
+            label: 'View Final Results',
+            onPressed: () => setState(() => _finalResults = true),
+          )
+        else
+          AppButton(
+            label: competition.chess ? 'View Pairings' : '+ Add Match',
+            onPressed: () async {
+              if (competition.chess) {
+                _select(1);
+                return;
+              }
+              final saved = await AppNavigation.open<bool>(
+                context,
+                MatchSetupScreen(
+                  competition: competition,
+                  session: widget.session,
+                ),
+              );
+              if (saved == true && mounted) _select(0);
+            },
+          ),
+        const SizedBox(height: 20),
+        const SectionTitle('Recent matches'),
+        const SizedBox(height: 8),
+        if (competition.matches.isEmpty)
+          InfoPanel(
+            competition.chess
+                ? 'Open pairings to view the current round.'
+                : 'No matches yet. Add your first match.',
+          ),
+        for (final match in competition.matches.take(3))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: MatchCard(match: match, onTap: () => _select(1)),
+          ),
+        if (competition.freePlay)
+          const InfoPanel('No fixtures, minimum matches or required champion.'),
+        if (competition.format == 'Knockout')
+          const InfoPanel(
+            'Elimination bracket • Winners advance to the final.',
+          ),
+        if (competition.format == 'League' ||
+            competition.format == 'Round Robin')
+          const InfoPanel('Round Robin • Matches and standings'),
       ],
-      if (competition.finished)
-        AppButton(
-          label: 'View Final Results',
-          onPressed: () => setState(() => _finalResults = true),
-        )
-      else
-        AppButton(
-          label: competition.chess ? 'View Pairings' : '+ Add Match',
-          onPressed: () async {
-            if (competition.chess) {
-              _select(1);
-              return;
-            }
-            final saved = await AppNavigation.open<bool>(
-              context,
-              MatchSetupScreen(
-                competition: competition,
-                session: widget.session,
-              ),
-            );
-            if (saved == true && mounted) _select(0);
-          },
-        ),
-      const SizedBox(height: 20),
-      const SectionTitle('Recent matches'),
-      const SizedBox(height: 8),
-      if (competition.matches.isEmpty)
-        InfoPanel(
-          competition.chess
-              ? 'Open pairings to view the current round.'
-              : 'No matches yet. Add your first match.',
-        ),
-      for (final match in competition.matches.take(3))
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: MatchCard(match: match, onTap: () => _select(1)),
-        ),
-      if (competition.freePlay)
-        const InfoPanel('No fixtures, minimum matches or required champion.'),
-      if (competition.format == 'Knockout')
-        const InfoPanel('Elimination bracket • Winners advance to the final.'),
-      if (competition.format == 'League' || competition.format == 'Round Robin')
-        const InfoPanel('Round Robin • Matches and standings'),
-    ],
-  );
+    );
+  }
 }

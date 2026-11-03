@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../shared/widgets/app_scaffold.dart';
+import '../../../data/standings.dart';
 import 'preview_session.dart';
 
 class StandingsContent extends StatelessWidget {
@@ -11,6 +12,10 @@ class StandingsContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final chess = competition.chess;
     final free = competition.freePlay;
+    final calculated = calculateStandings(competition);
+    final ranked = calculated
+        .where((row) => !competition.season || row.seasonEligible)
+        .toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -43,12 +48,47 @@ class StandingsContent extends StatelessWidget {
                         ['3 Veli', '18', '11', '3', '2.00'],
                         ['4 İhsan', '15', '8', '2', '1.73'],
                       ])
-              : [
+              : chess
+              ? [
                   for (final name in competition.players)
-                    [name, '—', '—', '—', '—'],
+                    [name, '\u2014', '\u2014', '\u2014', '\u2014'],
+                ]
+              : [
+                  for (var index = 0; index < ranked.length; index++)
+                    [
+                      '${index + 1} ${ranked[index].player.name}',
+                      '${ranked[index].played}',
+                      '${ranked[index].wins}',
+                      free
+                          ? '${ranked[index].losses}'
+                          : '${ranked[index].draws}',
+                      free
+                          ? '${(ranked[index].winRate * 100).round()}%'
+                          : competition.season
+                          ? ranked[index].ppm.toStringAsFixed(2)
+                          : '${ranked[index].points}',
+                    ],
                 ],
         ),
         const SizedBox(height: 16),
+        if (!competition.referenceData &&
+            !chess &&
+            !competition.matches.any((match) => match.status == 'completed'))
+          const InfoPanel('No completed matches yet.'),
+        if (!competition.referenceData &&
+            competition.season &&
+            calculated.any((row) => !row.seasonEligible)) ...[
+          const SectionTitle('Not Eligible \u2022 Fewer than 10 matches'),
+          for (final row in calculated.where((row) => !row.seasonEligible)) ...[
+            const SizedBox(height: 8),
+            ChoiceCard(
+              title: row.player.name,
+              subtitle:
+                  '${row.played} played \u2022 ${row.ppm.toStringAsFixed(2)} PPM',
+            ),
+          ],
+          const SizedBox(height: 16),
+        ],
         if (competition.referenceData && competition.season) ...[
           const SectionTitle('Not Eligible • Fewer than 10 matches'),
           const SizedBox(height: 8),
@@ -66,7 +106,7 @@ class StandingsContent extends StatelessWidget {
               ? 'Ranked by PPM. Ties: differential per match, then win rate. No eligible player means no champion.'
               : competition.format == 'Knockout'
               ? 'The winner is determined by the elimination bracket.'
-              : 'Round Robin standings.',
+              : 'Round Robin standings. Ties: score difference, then scores for, then name and player ID.',
         ),
       ],
     );
@@ -77,44 +117,64 @@ class FinalResultsContent extends StatelessWidget {
   const FinalResultsContent({super.key, required this.competition});
   final CompetitionPreview competition;
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      if (competition.referenceData && competition.season)
-        Container(
-          padding: const EdgeInsets.all(32),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.secondaryContainer,
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Column(
-            children: [
-              Text(
-                'CHAMPION',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.primary,
-                  fontWeight: FontWeight.w700,
+  Widget build(BuildContext context) {
+    final eligible = calculateStandings(competition)
+        .where((row) => row.seasonEligible)
+        .toList();
+    final champion = competition.season
+        ? (competition.referenceData
+              ? 'Mehmet'
+              : eligible.isEmpty
+              ? null
+              : eligible.first.player.name)
+        : null;
+    final ppm = competition.referenceData
+        ? '2.33'
+        : eligible.isEmpty
+        ? ''
+        : eligible.first.ppm.toStringAsFixed(2);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (champion != null)
+          Container(
+            padding: const EdgeInsets.all(32),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.secondaryContainer,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Column(
+              children: [
+                Text(
+                  'CHAMPION',
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              Text('Mehmet', style: Theme.of(context).textTheme.headlineMedium),
-              const SizedBox(height: 8),
-              const Text('2.33 PPM'),
-            ],
+                const SizedBox(height: 16),
+                Text(
+                  champion,
+                  style: Theme.of(context).textTheme.headlineMedium,
+                ),
+                const SizedBox(height: 8),
+                Text('$ppm PPM'),
+              ],
+            ),
+          )
+        else
+          InfoPanel(
+            competition.freePlay
+                ? 'Free Play completed. No champion is required.'
+                : 'Competition completed. Results are read-only.',
           ),
-        )
-      else
-        InfoPanel(
-          competition.freePlay
-              ? 'Free Play completed. No champion is required.'
-              : 'Competition completed. Results are read-only.',
+        const SizedBox(height: 20),
+        SectionTitle(
+          competition.freePlay ? 'Final statistics' : 'Final standings',
         ),
-      const SizedBox(height: 20),
-      SectionTitle(
-        competition.freePlay ? 'Final statistics' : 'Final standings',
-      ),
-      const SizedBox(height: 12),
-      StandingsContent(competition: competition),
-    ],
-  );
+        const SizedBox(height: 12),
+        StandingsContent(competition: competition),
+      ],
+    );
+  }
 }

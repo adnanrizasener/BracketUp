@@ -22,10 +22,9 @@ class HomeScreen extends StatelessWidget {
   Future<void> _create(BuildContext context) async {
     final competition = await AppNavigation.open<CompetitionPreview>(
       context,
-      const CreateCompetitionScreen(),
+      CreateCompetitionScreen(onCreate: session.create),
     );
     if (competition == null) return;
-    session.add(competition);
     if (context.mounted) {
       AppNavigation.open(
         context,
@@ -52,7 +51,7 @@ class HomeScreen extends StatelessWidget {
       ],
       footer: AppButton(
         label: '+ New Competition',
-        onPressed: () => _create(context),
+        onPressed: session.loading ? null : () => _create(context),
       ),
       children: [
         const ChoiceCard(
@@ -60,7 +59,14 @@ class HomeScreen extends StatelessWidget {
           subtitle: 'Your ongoing competitions',
           selected: true,
         ),
-        if (!session.competitions.any((item) => !item.finished))
+        if (session.loading) const Center(child: CircularProgressIndicator()),
+        if (session.loadError != null) ...[
+          InfoPanel(session.loadError!),
+          AppButton(label: 'Retry', onPressed: session.load),
+        ],
+        if (!session.loading &&
+            session.loadError == null &&
+            !session.competitions.any((item) => !item.finished))
           const InfoPanel(
             'No competitions yet. Create your first competition to get started.',
           ),

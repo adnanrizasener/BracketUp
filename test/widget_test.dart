@@ -13,6 +13,8 @@ import 'package:bracketup/features/competition/presentation/competition_screen.d
 import 'package:bracketup/features/competition/presentation/preview_session.dart';
 import 'package:bracketup/features/matches/match_screens.dart';
 import 'package:bracketup/main.dart';
+import 'package:bracketup/data/tournament_database.dart';
+import 'package:bracketup/data/tournament_repository.dart';
 
 Future<void> tapText(WidgetTester tester, String label) async {
   final finder = find.text(label).last;
@@ -27,7 +29,9 @@ Future<void> startHome(
   PreviewSession? session,
   ThemeController? theme,
 }) async {
-  await tester.pumpWidget(MyApp(session: session, themeController: theme));
+  await tester.pumpWidget(
+    MyApp(session: session ?? PreviewSession.demo(), themeController: theme),
+  );
   expect(find.text('Track matches with friends.'), findsOneWidget);
   await tapText(tester, 'Continue');
 }
@@ -40,7 +44,59 @@ Future<void> addPlayer(WidgetTester tester, String name) async {
   await tester.pumpAndSettle();
 }
 
+class RecordingRepository extends TournamentRepository {
+  RecordingRepository() : super(TournamentDatabase());
+  bool fail = true;
+  final List<CompetitionPreview> saved = [];
+  @override
+  Future<List<CompetitionPreview>> readAll() async => saved;
+  @override
+  Future<void> create(CompetitionPreview tournament) async {
+    if (fail) {
+      throw const TournamentStorageException('create', 'disk unavailable');
+    }
+    tournament.id = 42;
+    saved.add(tournament);
+  }
+}
+
 void main() {
+  testWidgets(
+    'Creation retries failed storage and returns to saved home entry',
+    (tester) async {
+      final repository = RecordingRepository();
+      final session = PreviewSession(repository: repository);
+      addTearDown(session.dispose);
+      await startHome(tester, session: session);
+      expect(find.text('PS Cafe League'), findsNothing);
+      await tapText(tester, '+ New Competition');
+      await tapText(tester, 'Football');
+      await tapText(tester, 'Next');
+      await tester.enterText(find.byType(TextFormField).first, 'Saved Cup');
+      await tapText(tester, 'Next');
+      await tapText(tester, 'Next');
+      await tapText(tester, 'Next');
+      await addPlayer(tester, 'Ada');
+      await addPlayer(tester, 'Ece');
+      await tapText(tester, 'Create');
+      expect(
+        find.text('Could not save competition. Please try again.'),
+        findsOneWidget,
+      );
+      expect(find.text('Players & Review'), findsOneWidget);
+      expect(session.competitions, isEmpty);
+      repository.fail = false;
+      await tapText(tester, 'Create');
+      expect(find.text('Saved Cup'), findsOneWidget);
+      expect(repository.saved.single.id, 42);
+      expect(repository.saved.single.players, ['Ada', 'Ece']);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('My Competitions'), findsOneWidget);
+      expect(find.text('Saved Cup'), findsOneWidget);
+    },
+  );
+
   testWidgets(
     'Splash opens reference Home and all navigation is button driven',
     (tester) async {
@@ -166,7 +222,7 @@ void main() {
   testWidgets(
     'Custom wizard creates Free Play with optional Stats and winner-only results',
     (tester) async {
-      final session = PreviewSession();
+      final session = PreviewSession.demo();
       addTearDown(session.dispose);
       await startHome(tester, session: session);
       await tapText(tester, '+ New Competition');
@@ -211,7 +267,7 @@ void main() {
   testWidgets(
     'Football match saves and returns to dashboard; editing updates history',
     (tester) async {
-      final session = PreviewSession();
+      final session = PreviewSession.demo();
       addTearDown(session.dispose);
       await startHome(tester, session: session);
       await tapText(tester, 'PS Cafe League');
@@ -236,7 +292,7 @@ void main() {
   testWidgets(
     'Player profile, standings and competition finish are reachable',
     (tester) async {
-      final session = PreviewSession();
+      final session = PreviewSession.demo();
       addTearDown(session.dispose);
       await startHome(tester, session: session);
       await tapText(tester, 'PS Cafe League');
@@ -281,7 +337,7 @@ void main() {
   testWidgets('Basketball rejects draws and match edits confirm discard', (
     tester,
   ) async {
-    final session = PreviewSession();
+    final session = PreviewSession.demo();
     final competition = CompetitionPreview(
       name: 'Blacktop',
       game: 'Basketball',
@@ -332,7 +388,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final session = PreviewSession();
+      final session = PreviewSession.demo();
       addTearDown(session.dispose);
       for (final theme in [AppTheme.light, AppTheme.dark]) {
         for (final competition in session.competitions) {
@@ -388,7 +444,7 @@ void main() {
       await tester.pumpWidget(
         RepaintBoundary(
           key: boundary,
-          child: MyApp(themeController: theme),
+          child: MyApp(themeController: theme, session: PreviewSession.demo()),
         ),
       );
       Future<void> capture(String name) async {

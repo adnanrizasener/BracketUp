@@ -68,8 +68,19 @@ class CompetitionSettingsScreen extends StatelessWidget {
             ),
           );
           if (name != null) {
-            competition.name = name;
-            session.refresh();
+            try {
+              await session.updateDetails(competition, name: name);
+            } catch (_) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Could not save competition. Please try again.',
+                    ),
+                  ),
+                );
+              }
+            }
           }
           await Future<void>.delayed(const Duration(milliseconds: 300));
           controller.dispose();
@@ -144,10 +155,21 @@ class FinishCompetitionScreen extends StatelessWidget {
       label: 'Finish',
       onNext: competition.finished
           ? null
-          : () {
-              competition.finished = true;
-              session.refresh();
-              Navigator.pop(context, true);
+          : () async {
+              try {
+                await session.updateDetails(competition, finished: true);
+                if (context.mounted) Navigator.pop(context, true);
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Could not finish competition. Please try again.',
+                      ),
+                    ),
+                  );
+                }
+              }
             },
     ),
     children: [

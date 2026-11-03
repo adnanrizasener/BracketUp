@@ -450,6 +450,50 @@ class _MatchHistoryContentState extends State<MatchHistoryContent> {
             outlined: true,
             onPressed: () => _edit(widget.competition.matches[_selected!]),
           ),
+        if (!widget.competition.finished) ...[
+          const SizedBox(height: 12),
+          AppButton(
+            label: 'Delete Match',
+            outlined: true,
+            onPressed: () async {
+              final match = widget.competition.matches[_selected!];
+              final confirmed = await showDialog<bool>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('Delete match?'),
+                  content: const Text(
+                    'This removes the result and recalculates standings.',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Cancel'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('Delete'),
+                    ),
+                  ],
+                ),
+              );
+              if (confirmed != true) return;
+              try {
+                await widget.session.deleteMatch(widget.competition, match);
+                if (mounted) setState(() => _selected = null);
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Could not delete match. Please try again.',
+                      ),
+                    ),
+                  );
+                }
+              }
+            },
+          ),
+        ],
       ],
     ],
   );

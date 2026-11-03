@@ -47,11 +47,11 @@ class CompetitionPreview {
   final List<MatchPreview> matches;
   bool finished;
   final bool referenceData;
-  final bool winnerOnly;
-  final bool showStats;
-  final String winPoints;
-  final String drawPoints;
-  final String lossPoints;
+  bool winnerOnly;
+  bool showStats;
+  String winPoints;
+  String drawPoints;
+  String lossPoints;
   Map<String, Object?> toMap() => {
     'name': name,
     'game': game,

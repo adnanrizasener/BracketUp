@@ -99,3 +99,18 @@ List<Standing> calculateStandings(CompetitionPreview tournament) {
   });
   return standings;
 }
+
+/// A champion is only declared for formats whose ranking is implemented here.
+Standing? finalChampion(CompetitionPreview tournament) {
+  if (!tournament.finished ||
+      tournament.chess ||
+      tournament.freePlay ||
+      tournament.format == 'Knockout' ||
+      tournament.matches.any((m) => m.status != 'completed')) {
+    return null;
+  }
+  final ranked = calculateStandings(tournament)
+      .where((row) => tournament.season ? row.seasonEligible : row.played > 0)
+      .toList();
+  return ranked.isEmpty ? null : ranked.first;
+}

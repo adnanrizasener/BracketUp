@@ -75,15 +75,56 @@ class TournamentRepository {
       _run('update', () async {
         if (tournament.id == null) throw StateError('Tournament is not saved');
         final db = await database.database;
-        // The legacy JSON roster is retained for migration only. Players are now rows.
-        final fields = tournament.toMap()..remove('players');
-        final count = await db.update(
-          'tournaments',
-          fields,
-          where: 'id = ?',
-          whereArgs: [tournament.id],
-        );
-        if (count != 1) throw StateError('Tournament no longer exists');
+        await db.transaction((tx) async {
+          final stored = await _editable(tx, tournament.id!);
+          if (tournament.name.trim().isEmpty ||
+              tournament.name.trim().length > 60) {
+            throw ArgumentError('Enter a competition name of 1?60 characters.');
+          }
+          final fields = tournament.toMap()..remove('players');
+          for (final key in ['win_points', 'draw_points', 'loss_points']) {
+            final value = int.tryParse(fields[key] as String);
+            if (value == null || value < 0 || value > 1000000) {
+              throw ArgumentError(
+                'Points must be whole numbers from 0 to 1000000.',
+              );
+            }
+          }
+          // Structural properties are fixed by the creation flow.
+          for (final key in ['game', 'format', 'team_size']) {
+            if (fields[key] != stored[key]) {
+              throw StateError('Game, format and team size cannot be changed.');
+            }
+          }
+          final history = await _history(tx, tournament.id!);
+          if (history.isNotEmpty) {
+            for (final key in [
+              'winner_only',
+              'win_points',
+              'draw_points',
+              'loss_points',
+            ]) {
+              if (fields[key] != stored[key]) {
+                throw StateError(
+                  'Rules and scoring are locked after the first match. Existing results must retain their original rules.',
+                );
+              }
+            }
+          }
+          if (tournament.finished &&
+              history.any((m) => m.status != 'completed')) {
+            throw StateError(
+              'Complete or delete scheduled matches before finishing.',
+            );
+          }
+          fields['name'] = tournament.name.trim();
+          await tx.update(
+            'tournaments',
+            fields,
+            where: 'id = ?',
+            whereArgs: [tournament.id],
+          );
+        });
       });
 
   Future<void> delete(int id) => _run('delete', () async {

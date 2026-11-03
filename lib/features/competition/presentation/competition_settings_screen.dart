@@ -5,6 +5,7 @@ import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/app_scaffold.dart';
 import '../../players/player_screens.dart';
 import 'preview_session.dart';
+import '../../../data/tournament_repository.dart';
 
 class CompetitionSettingsScreen extends StatelessWidget {
   const CompetitionSettingsScreen({
@@ -15,125 +16,234 @@ class CompetitionSettingsScreen extends StatelessWidget {
   final CompetitionPreview competition;
   final PreviewSession session;
 
-  @override
-  Widget build(BuildContext context) => AppScaffold(
-    title: 'Competition Settings',
-    subtitle: competition.name,
-    footer: PageActions(
-      label: 'Finish',
-      onNext: competition.finished
-          ? null
-          : () async {
-              final finished = await AppNavigation.open<bool>(
-                context,
-                FinishCompetitionScreen(
-                  competition: competition,
-                  session: session,
-                ),
-              );
-              if (finished == true && context.mounted) Navigator.pop(context);
-            },
-    ),
-    children: [
-      ChoiceCard(
-        title: 'Competition details',
-        subtitle: 'Name and game mode',
-        onTap: () async {
-          final controller = TextEditingController(text: competition.name);
-          final name = await showDialog<String>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: const Text('Competition details'),
-              content: TextField(
-                controller: controller,
-                maxLength: 60,
-                decoration: const InputDecoration(
-                  labelText: 'Competition name',
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: () {
-                    if (controller.text.trim().isNotEmpty) {
-                      Navigator.pop(context, controller.text.trim());
-                    }
-                  },
-                  child: const Text('Save'),
-                ),
-              ],
+  Future<void> _editRules(BuildContext context) async {
+    if (competition.chess || competition.matches.isNotEmpty) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Rules'),
+          content: Text(
+            competition.chess ? 'Chess rules are managed separately.' : 'Rules and scoring are locked after the first match. Existing results must retain their original rules.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
             ),
-          );
-          if (name != null) {
-            try {
-              await session.updateDetails(competition, name: name);
-            } catch (_) {
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Could not save competition. Please try again.',
+          ],
+        ),
+      );
+      return;
+    }
+    final controllers = [
+      competition.winPoints,
+      competition.drawPoints,
+      competition.lossPoints,
+    ].map((value) => TextEditingController(text: value)).toList();
+    var winnerOnly = competition.winnerOnly;
+    var showStats = competition.showStats;
+    final form = GlobalKey<FormState>();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('Rules'),
+          content: SingleChildScrollView(
+            child: Form(
+              key: form,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(competition.summary),
+                  for (var i = 0; i < controllers.length; i++)
+                    TextFormField(
+                      controller: controllers[i],
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: [
+                          'Win points',
+                          'Draw points',
+                          'Loss points',
+                        ][i],
+                      ),
+                      validator: (text) {
+                        final value = int.tryParse(text ?? '');
+                        return value == null || value < 0 || value > 1000000
+                            ? 'Enter a whole number from 0 to 1000000'
+                            : null;
+                      },
                     ),
+                  if (competition.game == 'Custom Game')
+                    SwitchListTile(
+                      title: const Text('Winner only'),
+                      value: winnerOnly,
+                      onChanged: (value) => setState(() => winnerOnly = value),
+                    ),
+                  if (competition.freePlay)
+                    SwitchListTile(
+                      title: const Text('Show statistics'),
+                      value: showStats,
+                      onChanged: (value) => setState(() => showStats = value),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                if (!form.currentState!.validate()) return;
+                try {
+                  await session.updateDetails(
+                    competition,
+                    winnerOnly: winnerOnly,
+                    showStats: showStats,
+                    winPoints: controllers[0].text,
+                    drawPoints: controllers[1].text,
+                    lossPoints: controllers[2].text,
+                  );
+                  if (dialogContext.mounted) Navigator.pop(dialogContext);
+                } catch (error) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(SnackBar(content: Text(_failure(error))));
+                  }
+                }
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    for (final controller in controllers) {
+      controller.dispose();
+    }
+  }
+
+  static String _failure(Object error) {
+    final cause = error is TournamentStorageException ? error.cause : error;
+    return cause is StateError
+        ? cause.message
+        : 'Could not save competition. Please try again.';
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: session,
+    builder: (context, child) => AppScaffold(
+      title: 'Competition Settings',
+      subtitle: competition.name,
+      footer: PageActions(
+        label: 'Finish',
+        onNext: competition.finished
+            ? null
+            : () async {
+                final finished = await AppNavigation.open<bool>(
+                  context,
+                  FinishCompetitionScreen(
+                    competition: competition,
+                    session: session,
                   ),
                 );
-              }
-            }
-          }
-          await Future<void>.delayed(const Duration(milliseconds: 300));
-          controller.dispose();
-        },
+                if (finished == true && context.mounted) Navigator.pop(context);
+              },
       ),
-      ChoiceCard(
-        title: 'Players',
-        subtitle: 'Manage participant list',
-        onTap: () => AppNavigation.open(
-          context,
-          ListenableBuilder(
-            listenable: session,
-            builder: (context, child) => AppScaffold(
-              title: 'Players',
-              footer: AppButton(
-                label: 'Back',
-                outlined: true,
-                onPressed: () => Navigator.of(context).maybePop(),
+      children: [
+        ChoiceCard(
+          title: 'Competition details',
+          subtitle: 'Name and game mode',
+          onTap: competition.finished
+              ? null
+              : () async {
+                  final controller = TextEditingController(
+                    text: competition.name,
+                  );
+                  final name = await showDialog<String>(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      title: const Text('Competition details'),
+                      content: TextField(
+                        controller: controller,
+                        maxLength: 60,
+                        decoration: const InputDecoration(
+                          labelText: 'Competition name',
+                        ),
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: const Text('Cancel'),
+                        ),
+                        FilledButton(
+                          onPressed: () {
+                            if (controller.text.trim().isNotEmpty) {
+                              Navigator.pop(context, controller.text.trim());
+                            }
+                          },
+                          child: const Text('Save'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (name != null) {
+                    try {
+                      await session.updateDetails(competition, name: name);
+                    } catch (_) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Could not save competition. Please try again.',
+                            ),
+                          ),
+                        );
+                      }
+                    }
+                  }
+                  await Future<void>.delayed(const Duration(milliseconds: 300));
+                  controller.dispose();
+                },
+        ),
+        ChoiceCard(
+          title: 'Players',
+          subtitle: 'Manage participant list',
+          onTap: () => AppNavigation.open(
+            context,
+            ListenableBuilder(
+              listenable: session,
+              builder: (context, child) => AppScaffold(
+                title: 'Players',
+                footer: AppButton(
+                  label: 'Back',
+                  outlined: true,
+                  onPressed: () => Navigator.of(context).maybePop(),
+                ),
+                children: [
+                  PlayersContent(competition: competition, session: session),
+                ],
               ),
-              children: [
-                PlayersContent(competition: competition, session: session),
-              ],
             ),
           ),
         ),
-      ),
-      ChoiceCard(
-        title: 'Rules',
-        subtitle: competition.matches.isEmpty
-            ? 'Configured rules'
-            : 'Locked after first match',
-        onTap: () => showDialog<void>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Rules'),
-            content: Text(
-              '${competition.summary}\nWin ${competition.winPoints} • Draw ${competition.drawPoints} • Loss ${competition.lossPoints}'
-              '${competition.season ? '\nRanking: PPM • Minimum matches: 10' : ''}',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Close'),
-              ),
-            ],
-          ),
+        ChoiceCard(
+          title: 'Rules',
+          subtitle: competition.matches.isEmpty
+              ? 'Configured rules'
+              : 'Locked after first match',
+          onTap: competition.finished ? null : () => _editRules(context),
         ),
-      ),
-      ChoiceCard(
-        title: 'Competition status',
-        subtitle: competition.finished ? 'Completed' : 'Active',
-      ),
-    ],
+        ChoiceCard(
+          title: 'Competition status',
+          subtitle: competition.finished ? 'Completed' : 'Active',
+        ),
+      ],
+    ),
   );
 }
 
@@ -159,13 +269,11 @@ class FinishCompetitionScreen extends StatelessWidget {
               try {
                 await session.updateDetails(competition, finished: true);
                 if (context.mounted) Navigator.pop(context, true);
-              } catch (_) {
+              } catch (error) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Could not finish competition. Please try again.',
-                      ),
+                    SnackBar(
+                      content: Text(CompetitionSettingsScreen._failure(error)),
                     ),
                   );
                 }

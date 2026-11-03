@@ -118,21 +118,16 @@ class FinalResultsContent extends StatelessWidget {
   final CompetitionPreview competition;
   @override
   Widget build(BuildContext context) {
-    final eligible = calculateStandings(competition)
-        .where((row) => row.seasonEligible)
-        .toList();
-    final champion = competition.season
-        ? (competition.referenceData
-              ? 'Mehmet'
-              : eligible.isEmpty
-              ? null
-              : eligible.first.player.name)
-        : null;
+    final winner = finalChampion(competition);
+    final champion = competition.referenceData && competition.season
+        ? 'Mehmet'
+        : winner?.player.name;
     final ppm = competition.referenceData
         ? '2.33'
-        : eligible.isEmpty
-        ? ''
-        : eligible.first.ppm.toStringAsFixed(2);
+        : winner?.ppm.toStringAsFixed(2) ?? '';
+    final completed = competition.matches
+        .where((m) => m.status == 'completed')
+        .length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -158,7 +153,11 @@ class FinalResultsContent extends StatelessWidget {
                   style: Theme.of(context).textTheme.headlineMedium,
                 ),
                 const SizedBox(height: 8),
-                Text('$ppm PPM'),
+                Text(
+                  competition.season
+                      ? '$ppm PPM'
+                      : '${winner?.points ?? 0} points',
+                ),
               ],
             ),
           )
@@ -169,6 +168,11 @@ class FinalResultsContent extends StatelessWidget {
                 : 'Competition completed. Results are read-only.',
           ),
         const SizedBox(height: 20),
+        ChoiceCard(title: competition.name, subtitle: competition.summary),
+        InfoPanel(
+          '$completed completed matches ? ${competition.players.length} players',
+        ),
+        const SizedBox(height: 12),
         SectionTitle(
           competition.freePlay ? 'Final statistics' : 'Final standings',
         ),

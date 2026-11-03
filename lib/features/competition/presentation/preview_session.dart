@@ -112,13 +112,18 @@ class PreviewSession extends ChangeNotifier {
     final saved = repository == null
         ? match
         : await repository!.saveMatch(competition.id!, match);
-    if (previous == null) {
+    final original =
+        previous ??
+        (match.id == null
+            ? null
+            : competition.matches.where((m) => m.id == match.id).firstOrNull);
+    if (original == null) {
       competition.matches.insert(0, saved);
     } else {
       final index = competition.matches.indexWhere(
-        (item) => previous.id != null
-            ? item.id == previous.id
-            : identical(item, previous),
+        (item) => original.id != null
+            ? item.id == original.id
+            : identical(item, original),
       );
       if (index >= 0) competition.matches[index] = saved;
     }
@@ -143,14 +148,37 @@ class PreviewSession extends ChangeNotifier {
     CompetitionPreview competition, {
     String? name,
     bool? finished,
+    bool? winnerOnly,
+    bool? showStats,
+    String? winPoints,
+    String? drawPoints,
+    String? lossPoints,
   }) async {
+    if (competition.finished) throw StateError('Tournament is completed');
+    final oldRules = (
+      competition.winnerOnly,
+      competition.showStats,
+      competition.winPoints,
+      competition.drawPoints,
+      competition.lossPoints,
+    );
     final oldName = competition.name;
     final oldFinished = competition.finished;
     competition.name = name ?? oldName;
     competition.finished = finished ?? oldFinished;
+    competition.winnerOnly = winnerOnly ?? competition.winnerOnly;
+    competition.showStats = showStats ?? competition.showStats;
+    competition.winPoints = winPoints ?? competition.winPoints;
+    competition.drawPoints = drawPoints ?? competition.drawPoints;
+    competition.lossPoints = lossPoints ?? competition.lossPoints;
     try {
       if (repository != null) await repository!.update(competition);
     } catch (_) {
+      competition.winnerOnly = oldRules.$1;
+      competition.showStats = oldRules.$2;
+      competition.winPoints = oldRules.$3;
+      competition.drawPoints = oldRules.$4;
+      competition.lossPoints = oldRules.$5;
       competition.name = oldName;
       competition.finished = oldFinished;
       rethrow;

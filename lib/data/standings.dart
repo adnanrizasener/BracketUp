@@ -105,12 +105,33 @@ Standing? finalChampion(CompetitionPreview tournament) {
   if (!tournament.finished ||
       tournament.chess ||
       tournament.freePlay ||
-      tournament.format == 'Knockout' ||
-      tournament.matches.any((m) => m.status != 'completed')) {
+      tournament.matches.any((m) => m.status == 'scheduled')) {
     return null;
+  }
+  if (tournament.format == 'Knockout') {
+    final finalMatch = knockoutFinal(tournament);
+    if (finalMatch == null) return null;
+    final side =
+        finalMatch.winnerSide ??
+        (finalMatch.homeScore! > finalMatch.awayScore! ? 0 : 1);
+    final ids = side == 0 ? finalMatch.homePlayerIds : finalMatch.awayPlayerIds;
+    return calculateStandings(tournament)
+        .where((row) => ids.contains(row.player.id))
+        .firstOrNull;
   }
   final ranked = calculateStandings(tournament)
       .where((row) => tournament.season ? row.seasonEligible : row.played > 0)
       .toList();
   return ranked.isEmpty ? null : ranked.first;
+}
+
+MatchPreview? knockoutFinal(CompetitionPreview tournament) {
+  final fixtures = tournament.matches.where((m) => m.fixture).toList()
+    ..sort((a, b) => a.roundNumber!.compareTo(b.roundNumber!));
+  if (fixtures.isEmpty) return null;
+  final last = fixtures
+      .where((m) => m.roundNumber == fixtures.last.roundNumber)
+      .toList();
+  if (last.length != 1 || last.single.status != 'completed') return null;
+  return last.single;
 }

@@ -8,7 +8,7 @@ class TournamentDatabase {
   TournamentDatabase({DatabaseFactory? factory, this.databasePath})
     : _factoryOverride = factory;
 
-  static const schemaVersion = 2;
+  static const schemaVersion = 3;
   final DatabaseFactory? _factoryOverride;
   DatabaseFactory get _factory => _factoryOverride ?? databaseFactory;
   final String? databasePath;
@@ -28,6 +28,7 @@ class TournamentDatabase {
           onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
           onUpgrade: (db, oldVersion, newVersion) async {
             if (oldVersion < 2) await _createVersion2(db);
+            if (oldVersion < 3) await _createVersion3(db);
           },
           onCreate: (db, version) async {
             await db.execute('''CREATE TABLE tournaments (
@@ -45,6 +46,7 @@ class TournamentDatabase {
             loss_points TEXT NOT NULL
           )''');
             await _createVersion2(db);
+            await _createVersion3(db);
           },
         ),
       );
@@ -113,6 +115,22 @@ class TournamentDatabase {
         });
       }
     }
+  }
+
+  // Additive migration: legacy matches keep NULL round/slot and all IDs/results.
+  static Future<void> _createVersion3(Database db) async {
+    await db.execute(
+      'ALTER TABLE matches ADD COLUMN round_number INTEGER CHECK(round_number > 0)',
+    );
+    await db.execute(
+      'ALTER TABLE matches ADD COLUMN fixture_slot INTEGER CHECK(fixture_slot >= 0)',
+    );
+    await db.execute(
+      'ALTER TABLE matches ADD COLUMN is_bye INTEGER NOT NULL DEFAULT 0 CHECK(is_bye IN (0, 1))',
+    );
+    await db.execute(
+      'CREATE UNIQUE INDEX fixture_position ON matches(tournament_id, round_number, fixture_slot)',
+    );
   }
 
   Future<void> close() async {

@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
 import 'tournament.dart';
+import 'fixture_schedule.dart';
 import 'tournament_database.dart';
 
 class TournamentStorageException implements Exception {
@@ -112,9 +113,17 @@ class TournamentRepository {
             }
           }
           if (tournament.finished &&
-              history.any((m) => m.status != 'completed')) {
+              history.any((m) => m.status == 'scheduled')) {
             throw StateError(
-              'Complete or delete scheduled matches before finishing.',
+              'Complete scheduled matches before finishing. Manual scheduled matches may also be deleted.',
+            );
+          }
+          if (tournament.finished &&
+              tournament.format == 'Knockout' &&
+              history.any((m) => m.fixture) &&
+              !_bracketComplete(history)) {
+            throw StateError(
+              'Advance and complete the knockout final before finishing.',
             );
           }
           fields['name'] = tournament.name.trim();
@@ -185,6 +194,7 @@ class TournamentRepository {
         final db = await database.database;
         return db.transaction((tx) async {
           await _editable(tx, tournamentId);
+          await _unlockedRoster(tx, tournamentId);
           final id = await _insertPlayer(tx, tournamentId, name);
           return TournamentPlayer(
             id: id,
@@ -219,6 +229,7 @@ class TournamentRepository {
         final db = await database.database;
         await db.transaction((tx) async {
           await _editable(tx, tournamentId);
+          await _unlockedRoster(tx, tournamentId);
           final count = await tx.delete(
             'players',
             where: 'id = ? AND tournament_id = ?',
@@ -241,7 +252,7 @@ class TournamentRepository {
     final rows = await tx.rawQuery(
       '''SELECT m.*, r.home_score, r.away_score, r.winner_side
       FROM matches m LEFT JOIN match_results r ON r.match_id = m.id
-      WHERE m.tournament_id = ? ORDER BY m.played_at DESC, m.id DESC''',
+      WHERE m.tournament_id = ? ORDER BY m.round_number IS NULL, m.round_number ASC, m.fixture_slot ASC, m.played_at DESC, m.id DESC''',
       [tournamentId],
     );
     final players = {
@@ -270,7 +281,9 @@ class TournamentRepository {
         homeScore: row['home_score'] as int?,
         awayScore: row['away_score'] as int?,
         winnerSide: row['winner_side'] as int?,
-        status: row['status'] as String,
+        status: row['is_bye'] == 1 ? 'bye' : row['status'] as String,
+        roundNumber: row['round_number'] as int?,
+        fixtureSlot: row['fixture_slot'] as int?,
         date: row['played_at'] as String,
         homeClub: row['home_club'] as String,
         awayClub: row['away_club'] as String,
@@ -285,6 +298,30 @@ class TournamentRepository {
           final tournament = await _editable(tx, tournamentId);
           if (tournament['game'] == 'Chess') {
             throw StateError('Chess rounds are managed separately');
+          }
+          final history = await _history(tx, tournamentId);
+          final original = history.where((m) => m.id == match.id).firstOrNull;
+          if (history.any((m) => m.fixture) && match.id == null) {
+            throw StateError(
+              'Use the scheduled fixtures instead of adding manual matches.',
+            );
+          }
+          if (original?.fixture == true) {
+            if (original!.status == 'bye') {
+              throw StateError('Byes cannot be edited.');
+            }
+            if (!_sameIds(original.homePlayerIds, match.homePlayerIds) ||
+                !_sameIds(original.awayPlayerIds, match.awayPlayerIds)) {
+              throw StateError('Fixture participants cannot be changed.');
+            }
+            if (tournament['format'] == 'Knockout' &&
+                history.any((m) => m.roundNumber! > original.roundNumber!) &&
+                (match.status != 'completed' ||
+                    _winner(original) != _winner(match))) {
+              throw StateError(
+                'This winner has already advanced. Changing it would invalidate later rounds and their results.',
+              );
+            }
           }
           final ids = [...match.homePlayerIds, ...match.awayPlayerIds];
           final teamSize = tournament['team_size'] as int;
@@ -330,6 +367,14 @@ class TournamentRepository {
                 match.homeScore == match.awayScore) {
               throw ArgumentError('Basketball cannot end in a draw');
             }
+          }
+          if (tournament['format'] == 'Knockout' &&
+              match.status == 'completed' &&
+              match.winnerSide == null &&
+              match.homeScore == match.awayScore) {
+            throw ArgumentError(
+              'Knockout matches require a winner; draws cannot advance.',
+            );
           }
           final fields = <String, Object?>{
             'tournament_id': tournamentId,
@@ -391,17 +436,159 @@ class TournamentRepository {
         });
       });
 
-  Future<void> deleteMatch(int tournamentId, int matchId) =>
-      _run('delete match', () async {
+  static bool _sameIds(List<int> a, List<int> b) =>
+      a.length == b.length &&
+      List.generate(a.length, (i) => a[i] == b[i]).every((v) => v);
+
+  static int? _winner(MatchPreview match) {
+    if (match.status == 'bye') return 0;
+    if (match.status != 'completed') return null;
+    if (match.winnerSide != null) return match.winnerSide;
+    if (match.homeScore == null ||
+        match.awayScore == null ||
+        match.homeScore == match.awayScore) {
+      return null;
+    }
+    return match.homeScore! > match.awayScore! ? 0 : 1;
+  }
+
+  static bool _bracketComplete(List<MatchPreview> history) {
+    final fixtures = history.where((m) => m.fixture).toList();
+    if (fixtures.isEmpty) return false;
+    final last = fixtures.last.roundNumber;
+    final finals = fixtures.where((m) => m.roundNumber == last).toList();
+    return finals.length == 1 &&
+        finals.single.status == 'completed' &&
+        _winner(finals.single) != null;
+  }
+
+  Future<void> _unlockedRoster(DatabaseExecutor tx, int tournamentId) async {
+    if ((await _history(tx, tournamentId)).any((m) => m.fixture)) {
+      throw StateError('The roster is locked after fixture generation.');
+    }
+  }
+
+  Future<void> _insertFixtures(
+    DatabaseExecutor tx,
+    int tournamentId,
+    List<FixtureAssignment> assignments,
+  ) async {
+    for (final assignment in assignments) {
+      final id = await tx.insert('matches', {
+        'tournament_id': tournamentId, 'status': 'scheduled',
+        // Fixtures have no invented play date; this is an ordering sentinel.
+        'played_at': '', 'round_number': assignment.round,
+        'fixture_slot': assignment.slot, 'is_bye': assignment.bye ? 1 : 0,
+      });
+      final sides = [assignment.home, assignment.away];
+      for (var side = 0; side < sides.length; side++) {
+        for (var position = 0; position < sides[side].length; position++) {
+          await tx.insert('match_participants', {
+            'match_id': id,
+            'tournament_id': tournamentId,
+            'player_id': sides[side][position],
+            'side': side,
+            'position': position,
+          });
+        }
+      }
+    }
+  }
+
+  Future<void> generateFixtures(int tournamentId) =>
+      _run('generate fixtures', () async {
         final db = await database.database;
         await db.transaction((tx) async {
-          await _editable(tx, tournamentId);
-          final count = await tx.delete(
-            'matches',
-            where: 'id = ? AND tournament_id = ?',
-            whereArgs: [matchId, tournamentId],
+          final tournament = await _editable(tx, tournamentId);
+          if (tournament['game'] == 'Chess' ||
+              ![
+                'League',
+                'Round Robin',
+                'Knockout',
+              ].contains(tournament['format'])) {
+            throw StateError(
+              'This format uses manual matches or an external chess engine.',
+            );
+          }
+          if ((await _history(tx, tournamentId)).isNotEmpty) {
+            throw StateError(
+              'Fixtures can only be generated before the first match. Existing matches are preserved.',
+            );
+          }
+          final teams = fixtureTeams(
+            (await _players(tx, tournamentId)).map((p) => p.id).toList(),
+            tournament['team_size'] as int,
           );
-          if (count != 1) throw StateError('Match no longer exists');
+          await _insertFixtures(
+            tx,
+            tournamentId,
+            tournament['format'] == 'Knockout'
+                ? knockoutSchedule(teams, 1)
+                : leagueSchedule(teams),
+          );
         });
       });
+
+  Future<void> advanceKnockout(
+    int tournamentId,
+  ) => _run('advance round', () async {
+    final db = await database.database;
+    await db.transaction((tx) async {
+      final tournament = await _editable(tx, tournamentId);
+      if (tournament['game'] == 'Chess' || tournament['format'] != 'Knockout') {
+        throw StateError('Only non-chess knockout brackets can advance.');
+      }
+      final history = (await _history(
+        tx,
+        tournamentId,
+      )).where((m) => m.fixture).toList();
+      if (history.isEmpty) throw StateError('Generate the first round first.');
+      final round = history.last.roundNumber!;
+      final current = history.where((m) => m.roundNumber == round).toList();
+      if (current.any((m) => _winner(m) == null)) {
+        throw StateError(
+          'Complete every match in the current round before advancing.',
+        );
+      }
+      if (current.length == 1) {
+        throw StateError(
+          'The final is complete. Finish the tournament to archive it.',
+        );
+      }
+      final winners = [
+        for (final match in current)
+          _winner(match) == 0 ? match.homePlayerIds : match.awayPlayerIds,
+      ];
+      await _insertFixtures(
+        tx,
+        tournamentId,
+        knockoutSchedule(winners, round + 1),
+      );
+    });
+  });
+
+  Future<void> deleteMatch(int tournamentId, int matchId) => _run(
+    'delete match',
+    () async {
+      final db = await database.database;
+      await db.transaction((tx) async {
+        await _editable(tx, tournamentId);
+        final target = (await _history(
+          tx,
+          tournamentId,
+        )).where((m) => m.id == matchId).firstOrNull;
+        if (target?.fixture == true) {
+          throw StateError(
+            'Generated fixtures cannot be deleted. Edit their results instead.',
+          );
+        }
+        final count = await tx.delete(
+          'matches',
+          where: 'id = ? AND tournament_id = ?',
+          whereArgs: [matchId, tournamentId],
+        );
+        if (count != 1) throw StateError('Match no longer exists');
+      });
+    },
+  );
 }

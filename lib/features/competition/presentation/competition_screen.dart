@@ -67,9 +67,18 @@ class _CompetitionScreenState extends State<CompetitionScreen> {
               0 => _overview(),
               1 =>
                 competition.chess
-                    ? ChessPairingsContent(
-                        competition: competition,
-                        session: widget.session,
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (!competition.referenceData)
+                            const InfoPanel(
+                              'Chess engine integration is not available. No pairings or results have been generated.',
+                            ),
+                          ChessPairingsContent(
+                            competition: competition,
+                            session: widget.session,
+                          ),
+                        ],
                       )
                     : MatchHistoryContent(
                         competition: competition,
@@ -201,9 +210,14 @@ class _CompetitionScreenState extends State<CompetitionScreen> {
           )
         else
           AppButton(
-            label: competition.chess ? 'View Pairings' : '+ Add Match',
+            label: competition.chess
+                ? 'View Pairings'
+                : competition.matches.any((m) => m.fixture)
+                ? 'View Fixtures'
+                : '+ Add Match',
             onPressed: () async {
-              if (competition.chess) {
+              if (competition.chess ||
+                  competition.matches.any((m) => m.fixture)) {
                 _select(1);
                 return;
               }

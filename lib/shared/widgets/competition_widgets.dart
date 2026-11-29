@@ -36,8 +36,12 @@ class MatchCard extends StatelessWidget {
   final bool selected;
   @override
   Widget build(BuildContext context) => ChoiceCard(
-    title: '${match.home} vs ${match.away}',
-    subtitle: _matchDate(match.date),
+    title: match.status == 'bye'
+        ? match.home
+        : '${match.home} vs ${match.away}',
+    subtitle: match.fixture
+        ? 'Round ${match.roundNumber} - ${match.status}'
+        : _matchDate(match.date),
     onTap: onTap,
     selected: selected ? true : null,
     trailing: Padding(

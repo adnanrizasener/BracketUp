@@ -130,6 +130,25 @@ class PreviewSession extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  Future<void> manageFixtures(
+    CompetitionPreview competition, {
+    bool advance = false,
+  }) async {
+    if (competition.finished) throw StateError('Tournament is completed');
+    if (repository == null || competition.id == null) {
+      throw StateError('Fixture generation requires a saved tournament.');
+    }
+    if (advance) {
+      await repository!.advanceKnockout(competition.id!);
+    } else {
+      await repository!.generateFixtures(competition.id!);
+    }
+    competition.matches
+      ..clear()
+      ..addAll(await repository!.loadHistory(competition.id!));
+    if (!_disposed) notifyListeners();
+  }
+
   Future<void> deleteMatch(
     CompetitionPreview competition,
     MatchPreview match,

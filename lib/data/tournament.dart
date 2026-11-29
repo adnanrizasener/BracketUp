@@ -99,6 +99,8 @@ class MatchPreview {
     this.awayScore,
     this.winnerSide,
     this.status = 'completed',
+    this.roundNumber,
+    this.fixtureSlot,
     this.date = '24 Oct 2026',
     this.homeClub = '',
     this.awayClub = '',
@@ -114,8 +116,13 @@ class MatchPreview {
   final int? awayScore;
   final int? winnerSide;
   final String status;
+  final int? roundNumber;
+  final int? fixtureSlot;
+  bool get fixture => roundNumber != null;
   final String _result;
-  String get result => status != 'completed'
+  String get result => status == 'bye'
+      ? 'Bye'
+      : status != 'completed'
       ? 'Scheduled'
       : winnerSide != null
       ? 'Winner: ${winnerSide == 0 ? home : away}'
@@ -135,6 +142,8 @@ class MatchPreview {
     awayScore: awayScore,
     winnerSide: winnerSide,
     status: status,
+    roundNumber: roundNumber,
+    fixtureSlot: fixtureSlot,
     homeClub: homeClub,
     awayClub: awayClub,
   );

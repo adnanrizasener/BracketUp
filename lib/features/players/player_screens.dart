@@ -54,10 +54,14 @@ class PlayersContent extends StatelessWidget {
         AppButton(
           label: '+ Add Player',
           outlined: true,
-          onPressed: competition.players.length >= 32
+          onPressed:
+              competition.players.length >= 32 ||
+                  competition.matches.any((m) => m.fixture)
               ? null
               : () => _add(context),
         ),
+      if (!competition.finished && competition.matches.any((m) => m.fixture))
+        const InfoPanel('The roster is locked after fixture generation.'),
     ],
   );
 }

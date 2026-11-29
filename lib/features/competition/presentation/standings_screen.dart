@@ -119,7 +119,16 @@ class FinalResultsContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final winner = finalChampion(competition);
-    final champion = competition.referenceData && competition.season
+    final finalMatch = competition.finished && competition.format == 'Knockout'
+        ? knockoutFinal(competition)
+        : null;
+    final champion = finalMatch != null
+        ? (finalMatch.winnerSide == 0 ||
+                  (finalMatch.winnerSide == null &&
+                      finalMatch.homeScore! > finalMatch.awayScore!)
+              ? finalMatch.home
+              : finalMatch.away)
+        : competition.referenceData && competition.season
         ? 'Mehmet'
         : winner?.player.name;
     final ppm = competition.referenceData
@@ -154,7 +163,9 @@ class FinalResultsContent extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  competition.season
+                  competition.format == 'Knockout'
+                      ? 'Knockout winner'
+                      : competition.season
                       ? '$ppm PPM'
                       : '${winner?.points ?? 0} points',
                 ),

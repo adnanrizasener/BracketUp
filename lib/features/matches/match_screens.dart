@@ -7,6 +7,14 @@ import '../../shared/widgets/app_card.dart';
 import '../../shared/widgets/app_scaffold.dart';
 import '../../shared/widgets/competition_widgets.dart';
 import '../competition/presentation/preview_session.dart';
+import '../../data/tournament_repository.dart';
+
+String _matchFailure(Object error) {
+  final cause = error is TournamentStorageException ? error.cause : error;
+  if (cause is StateError) return cause.message;
+  if (cause is ArgumentError) return '${cause.message}';
+  return 'Could not save changes. Please try again.';
+}
 
 class MatchSetupScreen extends StatefulWidget {
   const MatchSetupScreen({
@@ -246,7 +254,9 @@ class _MatchResultScreenState extends State<MatchResultScreen> {
           ? null
           : int.parse(_awayScore.text),
       winnerSide: widget.competition.winnerOnly ? _winnerSide : null,
-      date: widget.editMatch?.date ?? DateTime.now().toUtc().toIso8601String(),
+      date: widget.editMatch == null || widget.editMatch!.date.isEmpty
+          ? DateTime.now().toUtc().toIso8601String()
+          : widget.editMatch!.date,
       homeClub: widget.homeClub,
       awayClub: widget.awayClub,
     );
@@ -259,15 +269,10 @@ class _MatchResultScreenState extends State<MatchResultScreen> {
       );
       _saved = true;
       if (mounted) Navigator.pop(context, true);
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Could not save match. Check the players and try again.',
-            ),
-          ),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(_matchFailure(error))));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -405,6 +410,45 @@ class MatchHistoryContent extends StatefulWidget {
 class _MatchHistoryContentState extends State<MatchHistoryContent> {
   int? _selected;
 
+  bool _working = false;
+  Future<void> _fixtures({bool advance = false}) async {
+    if (_working) return;
+    if (!advance) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Generate fixtures?'),
+          content: Text(
+            'Each team plays in roster order. For 2v2, consecutive players form fixed teams. The roster and fixture assignments will be locked.\n\n${widget.competition.players.join(', ')}',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Generate'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    setState(() => _working = true);
+    try {
+      await widget.session.manageFixtures(widget.competition, advance: advance);
+      if (mounted) setState(() => _selected = null);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(_matchFailure(error))));
+      }
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
   Future<void> _edit(MatchPreview match) async {
     final saved = await AppNavigation.open<bool>(
       context,
@@ -427,6 +471,30 @@ class _MatchHistoryContentState extends State<MatchHistoryContent> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      if (!widget.competition.finished &&
+          !widget.competition.chess &&
+          [
+            'League',
+            'Round Robin',
+            'Knockout',
+          ].contains(widget.competition.format) &&
+          (widget.competition.matches.isEmpty ||
+              widget.competition.matches.any((m) => m.fixture))) ...[
+        if (widget.competition.matches.isEmpty)
+          AppButton(
+            label: 'Generate Fixtures',
+            outlined: true,
+            onPressed: _working ? null : () => _fixtures(),
+          )
+        else if (widget.competition.format == 'Knockout' &&
+            widget.competition.matches.any((m) => m.fixture))
+          AppButton(
+            label: 'Advance Round',
+            outlined: true,
+            onPressed: _working ? null : () => _fixtures(advance: true),
+          ),
+        const SizedBox(height: 12),
+      ],
       if (widget.competition.matches.isEmpty)
         const InfoPanel('No recorded matches.'),
       for (var index = 0; index < widget.competition.matches.length; index++)
@@ -444,13 +512,15 @@ class _MatchHistoryContentState extends State<MatchHistoryContent> {
         const SizedBox(height: 12),
         MatchCard(match: widget.competition.matches[_selected!]),
         const SizedBox(height: 16),
-        if (!widget.competition.finished)
+        if (!widget.competition.finished &&
+            widget.competition.matches[_selected!].status != 'bye')
           AppButton(
             label: 'Edit Result',
             outlined: true,
             onPressed: () => _edit(widget.competition.matches[_selected!]),
           ),
-        if (!widget.competition.finished) ...[
+        if (!widget.competition.finished &&
+            !widget.competition.matches[_selected!].fixture) ...[
           const SizedBox(height: 12),
           AppButton(
             label: 'Delete Match',

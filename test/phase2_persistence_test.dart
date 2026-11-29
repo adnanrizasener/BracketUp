@@ -147,7 +147,10 @@ void main() {
       expect(loaded.playerRecords.map((p) => p.id), ids);
     }
     expect((await (await database.database).query('players')), hasLength(4));
-    expect(await (await database.database).getVersion(), 2);
+    expect(
+      await (await database.database).getVersion(),
+      TournamentDatabase.schemaVersion,
+    );
   });
 
   test('player add, rename and remove persist across reopen', () async {

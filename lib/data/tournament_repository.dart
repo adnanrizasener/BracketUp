@@ -136,11 +136,27 @@ class TournamentRepository {
         });
       });
 
-  Future<void> delete(int id) => _run('delete', () async {
+  Future<void> delete(int id, {bool activeOnly = false}) =>
+      _delete(id, finished: activeOnly ? false : null);
+
+  Future<void> deleteArchived(int id) => _delete(id, finished: true);
+
+  Future<void> _delete(
+    int id, {
+    required bool? finished,
+  }) => _run('delete', () async {
     final db = await database.database;
     await db.transaction((tx) async {
+      // Remove player references before the tournament cascades to its roster.
       await tx.delete('matches', where: 'tournament_id = ?', whereArgs: [id]);
-      await tx.delete('tournaments', where: 'id = ?', whereArgs: [id]);
+      final count = await tx.delete(
+        'tournaments',
+        where: finished == null ? 'id = ?' : 'id = ? AND finished = ?',
+        whereArgs: [id, if (finished != null) finished ? 1 : 0],
+      );
+      if (finished != null && count != 1) {
+        throw StateError('Tournament is missing or its status has changed');
+      }
     });
   });
 

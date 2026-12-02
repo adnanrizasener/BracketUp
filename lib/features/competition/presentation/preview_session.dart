@@ -88,6 +88,24 @@ class PreviewSession extends ChangeNotifier {
     if (!_disposed) add(competition);
   }
 
+  Future<void> deleteCompetition(int id) =>
+      _deleteCompetition(id, archived: false);
+
+  Future<void> deleteArchivedCompetition(int id) =>
+      _deleteCompetition(id, archived: true);
+
+  Future<void> _deleteCompetition(int id, {required bool archived}) async {
+    final storage = repository;
+    if (storage == null) throw StateError('Tournament storage is unavailable');
+    if (archived) {
+      await storage.deleteArchived(id);
+    } else {
+      await storage.delete(id, activeOnly: true);
+    }
+    competitions.removeWhere((competition) => competition.id == id);
+    if (!_disposed) notifyListeners();
+  }
+
   Future<void> addPlayer(CompetitionPreview competition, String name) async {
     if (competition.finished) throw StateError('Tournament is completed');
     if (repository == null) {

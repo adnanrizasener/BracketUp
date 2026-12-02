@@ -93,12 +93,16 @@ void main() {
       await firstSession.load();
       final original = tournament();
       await firstSession.create(original);
+      final immediatelySaved = (await repository.read(original.id!))!;
+      expect(immediatelySaved.finished, isFalse);
+      expect(immediatelySaved.players, original.players);
       firstSession.dispose();
       await database.close();
       final reopenedSession = PreviewSession(repository: repository);
       await reopenedSession.load();
       expect(reopenedSession.loadError, isNull);
       expect(reopenedSession.competitions.single.id, original.id);
+      expect(reopenedSession.competitions.single.finished, isFalse);
       expect(reopenedSession.competitions.single.toMap(), original.toMap());
       reopenedSession.dispose();
     },

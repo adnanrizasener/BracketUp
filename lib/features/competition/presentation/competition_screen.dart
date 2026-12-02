@@ -10,7 +10,11 @@ import '../../players/player_screens.dart';
 import 'competition_settings_screen.dart';
 import 'preview_session.dart';
 import 'standings_screen.dart';
-import 'chess_preview_screens.dart';
+import '../../chess/application/chess_controller.dart';
+import '../../chess/presentation/chess_overview_screen.dart';
+import '../../chess/presentation/chess_pairings_screen.dart';
+import '../../chess/presentation/chess_players_screen.dart';
+import '../../chess/presentation/chess_standings_screen.dart';
 
 class CompetitionScreen extends StatefulWidget {
   const CompetitionScreen({
@@ -34,6 +38,28 @@ class _CompetitionScreenState extends State<CompetitionScreen> {
   late bool _finalResults = widget.showFinalResults;
   CompetitionPreview get competition => widget.competition;
 
+  /// Chess tournaments are driven by the chess application service.
+  ChessController? _chess;
+
+  @override
+  void initState() {
+    super.initState();
+    final store = widget.session.chessStore;
+    if (competition.chess && store != null && competition.id != null) {
+      _chess = ChessController(store: store, tournamentId: competition.id!)
+        ..load();
+    }
+  }
+
+  @override
+  void dispose() {
+    _chess?.dispose();
+    super.dispose();
+  }
+
+  Widget _chessUnavailable() =>
+      const InfoPanel('Chess data is unavailable for this competition.');
+
   void _select(int value) {
     if (value == _tab && !_finalResults) return;
     setState(() {
@@ -45,7 +71,7 @@ class _CompetitionScreenState extends State<CompetitionScreen> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.session,
+    listenable: Listenable.merge([widget.session, ?_chess]),
     builder: (context, child) {
       final labels = [
         'Overview',
@@ -61,30 +87,44 @@ class _CompetitionScreenState extends State<CompetitionScreen> {
               2 => competition.chess ? 'Chess Standings' : labels[2],
               _ => 'Players',
             };
-      final content = _finalResults
+      final chess = _chess;
+      final content = competition.chess
+          ? (chess == null
+                ? _chessUnavailable()
+                : _finalResults
+                ? ChessFinalResultsContent(
+                    controller: chess,
+                    competition: competition,
+                  )
+                : switch (_tab) {
+                    0 => ChessOverviewContent(
+                      controller: chess,
+                      title: competition.name,
+                      onPairings: () => _select(1),
+                      onStandings: () => _select(2),
+                      onFinalResults: () =>
+                          setState(() => _finalResults = true),
+                    ),
+                    1 => ChessPairingsContent(
+                      controller: chess,
+                      title: competition.name,
+                    ),
+                    2 => ChessStandingsContent(controller: chess),
+                    _ => ChessPlayersContent(
+                      controller: chess,
+                      competition: competition,
+                      session: widget.session,
+                    ),
+                  })
+          : _finalResults
           ? FinalResultsContent(competition: competition)
           : switch (_tab) {
               0 => _overview(),
-              1 =>
-                competition.chess
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (!competition.referenceData)
-                            const InfoPanel(
-                              'Chess engine integration is not available. No pairings or results have been generated.',
-                            ),
-                          ChessPairingsContent(
-                            competition: competition,
-                            session: widget.session,
-                          ),
-                        ],
-                      )
-                    : MatchHistoryContent(
-                        competition: competition,
-                        session: widget.session,
-                        onSaved: () => _select(0),
-                      ),
+              1 => MatchHistoryContent(
+                competition: competition,
+                session: widget.session,
+                onSaved: () => _select(0),
+              ),
               2 => StandingsContent(competition: competition),
               _ => PlayersContent(
                 competition: competition,
@@ -111,10 +151,12 @@ class _CompetitionScreenState extends State<CompetitionScreen> {
                     CompetitionSettingsScreen(
                       competition: competition,
                       session: widget.session,
+                      chess: _chess,
                     ),
                   );
                   if (mounted && competition.finished) {
-                    setState(() => _finalResults = true);
+                    await _chess?.load();
+                    if (mounted) setState(() => _finalResults = true);
                   }
                 },
               ),

@@ -308,7 +308,10 @@ void main() {
     expect(loaded.matches.single.homeScore, 5);
     expect(loaded.matches.single.roundNumber, isNull);
     expect(calculateStandings(loaded).first.points, 3);
-    expect(await (await database.database).getVersion(), 3);
+    expect(
+      await (await database.database).getVersion(),
+      TournamentDatabase.schemaVersion,
+    );
     expect(
       await (await database.database).rawQuery('PRAGMA foreign_key_check'),
       isEmpty,

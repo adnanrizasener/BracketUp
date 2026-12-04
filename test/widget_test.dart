@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:bracketup/app/navigation/app_navigation.dart';
 import 'package:bracketup/app/theme/app_theme.dart';
@@ -166,27 +167,37 @@ void main() {
   });
 
   test(
-    'Theme preference reloads and invalid or missing files use System',
+    'Theme preference reloads and invalid or missing values use System',
     () async {
-      final folder = await Directory.systemTemp.createTemp(
-        'bracketup-theme-test-',
-      );
-      addTearDown(() => folder.delete(recursive: true));
-      final file = File('${folder.path}/theme');
-      final theme = ThemeController(preferenceFile: file);
-      final reloaded = ThemeController(preferenceFile: file);
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final theme = ThemeController(preferences: preferences);
+      final reloaded = ThemeController(preferences: preferences);
       addTearDown(theme.dispose);
       addTearDown(reloaded.dispose);
       await theme.load();
       expect(theme.mode, ThemeMode.system);
       await theme.select(ThemeMode.dark);
+      expect(preferences.getString(ThemeController.preferenceKey), 'dark');
       await reloaded.load();
       expect(reloaded.mode, ThemeMode.dark);
-      await file.writeAsString('invalid');
+      await preferences.setString(ThemeController.preferenceKey, 'invalid');
       await reloaded.load();
       expect(reloaded.mode, ThemeMode.system);
     },
   );
+
+  test('Theme preference survives a fresh preferences instance', () async {
+    SharedPreferences.setMockInitialValues({
+      ThemeController.preferenceKey: 'light',
+    });
+    final theme = ThemeController(
+      preferences: await SharedPreferences.getInstance(),
+    );
+    addTearDown(theme.dispose);
+    await theme.load();
+    expect(theme.mode, ThemeMode.light);
+  });
 
   testWidgets('Wizard preserves values and confirms Android exit', (
     tester,

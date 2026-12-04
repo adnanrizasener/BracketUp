@@ -224,25 +224,46 @@ class AppTable extends StatelessWidget {
   const AppTable({super.key, required this.headers, required this.rows});
   final List<String> headers;
   final List<List<String>> rows;
+  // Spans the card width: the first column flexes and truncates long names,
+  // the remaining columns size to their content so nothing scrolls sideways.
   @override
-  Widget build(BuildContext context) => AppCard(
-    padding: const EdgeInsets.all(12),
-    child: SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: DataTable(
-        horizontalMargin: 0,
-        columnSpacing: 20,
-        headingRowHeight: 40,
-        dataRowMinHeight: 44,
-        dataRowMaxHeight: 56,
-        columns: [
-          for (final header in headers) DataColumn(label: Text(header)),
-        ],
-        rows: [
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    Widget cell(String text, int column, {TextStyle? style}) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+      child: Text(
+        text,
+        style: style,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+        textAlign: column == 0 ? TextAlign.start : TextAlign.end,
+      ),
+    );
+    final divider = BoxDecoration(
+      border: Border(bottom: BorderSide(color: theme.dividerColor)),
+    );
+    return AppCard(
+      padding: const EdgeInsets.all(12),
+      child: Table(
+        columnWidths: const {0: FlexColumnWidth()},
+        defaultColumnWidth: const IntrinsicColumnWidth(),
+        defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+        children: [
+          TableRow(
+            decoration: divider,
+            children: [
+              for (var i = 0; i < headers.length; i++)
+                cell(headers[i], i, style: theme.textTheme.titleSmall),
+            ],
+          ),
           for (final row in rows)
-            DataRow(cells: [for (final cell in row) DataCell(Text(cell))]),
+            TableRow(
+              decoration: row == rows.last ? null : divider,
+              children: [for (var i = 0; i < row.length; i++) cell(row[i], i)],
+            ),
         ],
       ),
-    ),
-  );
+    );
+  }
 }

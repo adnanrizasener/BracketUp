@@ -36,8 +36,12 @@ class MatchCard extends StatelessWidget {
   final bool selected;
   @override
   Widget build(BuildContext context) => ChoiceCard(
-    title: '${match.home} vs ${match.away}',
-    subtitle: match.date,
+    title: match.status == 'bye'
+        ? match.home
+        : '${match.home} vs ${match.away}',
+    subtitle: match.fixture
+        ? 'Round ${match.roundNumber} - ${match.status}'
+        : _matchDate(match.date),
     onTap: onTap,
     selected: selected ? true : null,
     trailing: Padding(
@@ -122,4 +126,24 @@ Future<String?> askPlayerName(
   await Future<void>.delayed(const Duration(milliseconds: 300));
   controller.dispose();
   return value;
+}
+
+String _matchDate(String value) {
+  final date = DateTime.tryParse(value)?.toLocal();
+  if (date == null) return value;
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  return '${date.day} ${months[date.month - 1]} ${date.year}';
 }

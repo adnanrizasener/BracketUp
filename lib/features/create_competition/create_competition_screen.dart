@@ -22,7 +22,8 @@ class _Draft {
 
 /// A separate route per step preserves Android back and entered form values.
 class CreateCompetitionScreen extends StatefulWidget {
-  const CreateCompetitionScreen({super.key});
+  const CreateCompetitionScreen({super.key, required this.onCreate});
+  final Future<void> Function(CompetitionPreview) onCreate;
   @override
   State<CreateCompetitionScreen> createState() =>
       _CreateCompetitionScreenState();
@@ -33,7 +34,7 @@ class _CreateCompetitionScreenState extends State<CreateCompetitionScreen> {
   Future<void> _next() async {
     final result = await AppNavigation.open<CompetitionPreview>(
       context,
-      _WizardStep(draft: _draft, step: 1),
+      _WizardStep(draft: _draft, step: 1, onCreate: widget.onCreate),
     );
     if (result != null && mounted) Navigator.pop(context, result);
   }
@@ -72,7 +73,12 @@ class _CreateCompetitionScreenState extends State<CreateCompetitionScreen> {
 }
 
 class _WizardStep extends StatefulWidget {
-  const _WizardStep({required this.draft, required this.step});
+  const _WizardStep({
+    required this.draft,
+    required this.step,
+    required this.onCreate,
+  });
+  final Future<void> Function(CompetitionPreview) onCreate;
   final _Draft draft;
   final int step;
   @override
@@ -80,6 +86,7 @@ class _WizardStep extends StatefulWidget {
 }
 
 class _WizardStepState extends State<_WizardStep> {
+  bool _saving = false;
   final _form = GlobalKey<FormState>();
   _Draft get draft => widget.draft;
   bool get custom => draft.game == 'Custom Game';
@@ -88,7 +95,11 @@ class _WizardStepState extends State<_WizardStep> {
     if (!(_form.currentState?.validate() ?? true)) return;
     final result = await AppNavigation.open<CompetitionPreview>(
       context,
-      _WizardStep(draft: draft, step: widget.step + 1),
+      _WizardStep(
+        draft: draft,
+        step: widget.step + 1,
+        onCreate: widget.onCreate,
+      ),
     );
     if (result != null && mounted) Navigator.pop(context, result);
   }
@@ -98,22 +109,35 @@ class _WizardStepState extends State<_WizardStep> {
     if (name != null && mounted) setState(() => draft.players.add(name));
   }
 
-  void _create() {
-    Navigator.pop(
-      context,
-      CompetitionPreview(
-        name: draft.name.trim(),
-        game: draft.game!,
-        format: draft.format,
-        teamSize: draft.teamSize,
-        players: [...draft.players],
-        winnerOnly: draft.winnerOnly,
-        showStats: draft.showStats,
-        winPoints: draft.winPoints,
-        drawPoints: draft.drawPoints,
-        lossPoints: draft.lossPoints,
-      ),
+  Future<void> _create() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    final competition = CompetitionPreview(
+      name: draft.name.trim(),
+      game: draft.game!,
+      format: draft.format,
+      teamSize: draft.teamSize,
+      players: [...draft.players],
+      winnerOnly: draft.winnerOnly,
+      showStats: draft.showStats,
+      winPoints: draft.winPoints,
+      drawPoints: draft.drawPoints,
+      lossPoints: draft.lossPoints,
     );
+    try {
+      await widget.onCreate(competition);
+      if (mounted) Navigator.pop(context, competition);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not save competition. Please try again.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
@@ -135,7 +159,9 @@ class _WizardStepState extends State<_WizardStep> {
       },
       footer: PageActions(
         label: widget.step == 4 ? 'Create' : 'Next',
-        onNext: widget.step == 4
+        onNext: _saving
+            ? null
+            : widget.step == 4
             ? (draft.players.length >= draft.teamSize * 2 ? _create : null)
             : _next,
       ),

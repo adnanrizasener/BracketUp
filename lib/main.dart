@@ -1,6 +1,8 @@
-import 'dart:io';
+import 'data/tournament_database.dart';
+import 'data/tournament_repository.dart';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app/navigation/app_navigation.dart';
 import 'app/theme/app_theme.dart';
@@ -11,9 +13,13 @@ import 'features/splash/splash_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final theme = ThemeController(
-    preferenceFile: File('${Directory.systemTemp.path}/bracketup-theme'),
-  );
+  SharedPreferences? preferences;
+  try {
+    preferences = await SharedPreferences.getInstance();
+  } on Exception {
+    // Without storage the theme still works for this run, defaulting to System.
+  }
+  final theme = ThemeController(preferences: preferences);
   await theme.load();
   runApp(MyApp(themeController: theme));
 }
@@ -30,7 +36,15 @@ class MyApp extends StatefulWidget {
 class _MyAppState extends State<MyApp> {
   late final ThemeController _theme =
       widget.themeController ?? ThemeController();
-  late final PreviewSession _session = widget.session ?? PreviewSession();
+  late final PreviewSession _session =
+      widget.session ??
+      PreviewSession(repository: TournamentRepository(TournamentDatabase()));
+
+  @override
+  void initState() {
+    super.initState();
+    _session.load();
+  }
 
   @override
   void dispose() {

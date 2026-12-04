@@ -1,25 +1,21 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// A small local preference only; never stores competition or player data.
-/// Android may clear its cache, in which case the default is System again.
+/// Without [preferences] the choice is kept in memory for this run only.
 class ThemeController extends ChangeNotifier {
-  ThemeController({File? preferenceFile}) : _file = preferenceFile;
-  final File? _file;
+  ThemeController({SharedPreferences? preferences}) : _storage = preferences;
+  static const preferenceKey = 'theme_mode';
+  final SharedPreferences? _storage;
   ThemeMode _mode = ThemeMode.system;
   ThemeMode get mode => _mode;
 
   Future<void> load() async {
-    try {
-      final value = await _file?.readAsString();
-      _mode = ThemeMode.values.firstWhere(
-        (mode) => mode.name == value,
-        orElse: () => ThemeMode.system,
-      );
-    } on FileSystemException {
-      _mode = ThemeMode.system;
-    }
+    final value = _storage?.getString(preferenceKey);
+    _mode = ThemeMode.values.firstWhere(
+      (mode) => mode.name == value,
+      orElse: () => ThemeMode.system,
+    );
     notifyListeners();
   }
 
@@ -27,8 +23,8 @@ class ThemeController extends ChangeNotifier {
     _mode = mode;
     notifyListeners();
     try {
-      await _file?.writeAsString(mode.name, flush: true);
-    } on FileSystemException {
+      await _storage?.setString(preferenceKey, mode.name);
+    } on Exception {
       // Theme switching remains available when local storage is unavailable.
     }
   }

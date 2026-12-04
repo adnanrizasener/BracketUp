@@ -181,7 +181,7 @@ class FinalResultsContent extends StatelessWidget {
         const SizedBox(height: 20),
         ChoiceCard(title: competition.name, subtitle: competition.summary),
         InfoPanel(
-          '$completed completed matches ? ${competition.players.length} players',
+          '$completed completed matches • ${competition.players.length} players',
         ),
         const SizedBox(height: 12),
         SectionTitle(

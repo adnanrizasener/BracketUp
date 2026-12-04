@@ -80,7 +80,7 @@ class TournamentRepository {
           final stored = await _editable(tx, tournament.id!);
           if (tournament.name.trim().isEmpty ||
               tournament.name.trim().length > 60) {
-            throw ArgumentError('Enter a competition name of 1?60 characters.');
+            throw ArgumentError('Enter a competition name of 1–60 characters.');
           }
           final fields = tournament.toMap()..remove('players');
           for (final key in ['win_points', 'draw_points', 'loss_points']) {

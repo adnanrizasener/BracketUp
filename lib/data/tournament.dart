@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../features/chess/domain/chess_settings.dart';
+
 /// Tournament configuration shared by storage and the existing presentation.
 class CompetitionPreview {
   CompetitionPreview({
@@ -18,7 +20,10 @@ class CompetitionPreview {
     this.drawPoints = '1',
     this.lossPoints = '0',
     List<TournamentPlayer>? playerRecords,
-  }) : _players = List.of(players ?? <String>[]),
+    this.chessSettings,
+    Map<String, int>? initialElo,
+  }) : initialElo = Map.of(initialElo ?? const <String, int>{}),
+       _players = List.of(players ?? <String>[]),
        playerRecords = List.of(playerRecords ?? <TournamentPlayer>[]),
        matches = matches ?? [];
   int? id;
@@ -81,6 +86,12 @@ class CompetitionPreview {
         drawPoints: row['draw_points'] as String,
         lossPoints: row['loss_points'] as String,
       );
+
+  /// Chess only: settings saved together with the tournament on creation.
+  ChessSettings? chessSettings;
+
+  /// Chess only: optional Elo per player name, saved on creation.
+  final Map<String, int> initialElo;
   bool get chess => game == 'Chess';
   bool get freePlay => format == 'Free Play';
   bool get season => format == 'Season Tracker';
@@ -158,14 +169,19 @@ class TournamentPlayer {
     required this.id,
     required this.tournamentId,
     required this.name,
+    this.elo,
   });
   final int id;
   final int tournamentId;
   final String name;
+
+  /// Optional chess rating (seeding only).
+  final int? elo;
   factory TournamentPlayer.fromMap(Map<String, Object?> row) =>
       TournamentPlayer(
         id: row['id'] as int,
         tournamentId: row['tournament_id'] as int,
         name: row['name'] as String,
+        elo: row['elo'] as int?,
       );
 }

@@ -1,13 +1,20 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../data/chess_integration.dart';
 import '../../../data/tournament.dart';
 import '../../../data/tournament_repository.dart';
+import '../../chess/data/memory_chess_store.dart';
+import '../../chess/data/sqlite_chess_store.dart';
+import '../../chess/domain/swiss_engine.dart';
 export '../../../data/tournament.dart';
 
 class PreviewSession extends ChangeNotifier {
-  PreviewSession({this.repository});
+  PreviewSession({this.repository, ChessRoundStore? chessStore})
+    : chessStore =
+          chessStore ??
+          (repository == null ? null : SqliteChessStore(repository.database));
 
-  PreviewSession.demo() : repository = null {
+  PreviewSession.demo() : repository = null, chessStore = MemoryChessStore() {
     competitions.addAll([
       CompetitionPreview(
         name: 'PS Cafe League',
@@ -29,13 +36,7 @@ class PreviewSession extends ChangeNotifier {
           const MatchPreview(home: 'Veli', away: 'Osman', result: '2–5'),
         ],
       ),
-      CompetitionPreview(
-        name: 'Chess S1',
-        game: 'Chess',
-        format: 'Swiss',
-        players: [...samplePlayers],
-        referenceData: true,
-      ),
+      _demoChess(-1, playedRounds: 3, totalRounds: 5),
       CompetitionPreview(
         name: 'NBA Blacktop S1',
         game: 'Basketball',
@@ -47,18 +48,55 @@ class PreviewSession extends ChangeNotifier {
           const MatchPreview(home: 'Ahmet', away: 'Mehmet', result: '83–79'),
         ],
       ),
-      CompetitionPreview(
-        name: 'Chess S1',
-        game: 'Chess',
-        format: 'Swiss',
-        players: [...samplePlayers],
-        referenceData: true,
-        finished: true,
-      ),
+      _demoChess(-2, playedRounds: 5, totalRounds: 5, finished: true),
     ]);
   }
 
+  /// Demo chess tournaments are paired by the real Swiss engine and kept in
+  /// the in-memory store; results follow a fixed, documented pattern.
+  CompetitionPreview _demoChess(
+    int id, {
+    required int playedRounds,
+    required int totalRounds,
+    bool finished = false,
+  }) {
+    final records = [
+      for (var i = 0; i < samplePlayers.length; i++)
+        TournamentPlayer(id: i + 1, tournamentId: id, name: samplePlayers[i]),
+    ];
+    final settings = ChessSettings(rounds: totalRounds, drawSeed: 7);
+    final store = chessStore! as MemoryChessStore;
+    store.register(id, [
+      for (final player in records)
+        ChessPlayer(id: player.id, name: player.name),
+    ], settings);
+    const engine = SwissEngine();
+    const pattern = [
+      ChessOutcome.whiteWin,
+      ChessOutcome.draw,
+      ChessOutcome.blackWin,
+    ];
+    for (var round = 1; round <= playedRounds; round++) {
+      // Both calls complete synchronously for the in-memory store.
+      store.seedRound(id, engine, (board) => pattern[(round + board) % 3]);
+    }
+    if (finished) store.finish(id);
+    return CompetitionPreview(
+      id: id,
+      name: 'Chess S1',
+      game: 'Chess',
+      format: 'Swiss',
+      playerRecords: records,
+      finished: finished,
+      chessSettings: settings,
+    );
+  }
+
   final TournamentRepository? repository;
+
+  /// Chess rounds, results and settings (SQLite, or in-memory for the demo).
+  final ChessRoundStore? chessStore;
+  int _demoIds = -100;
   bool loading = false;
   String? loadError;
   bool _disposed = false;
@@ -84,7 +122,31 @@ class PreviewSession extends ChangeNotifier {
   }
 
   Future<void> create(CompetitionPreview competition) async {
-    if (repository != null) await repository!.create(competition);
+    if (repository != null) {
+      await repository!.create(competition);
+    } else if (competition.chess && chessStore is MemoryChessStore) {
+      final id = _demoIds--;
+      final records = [
+        for (var i = 0; i < competition.players.length; i++)
+          TournamentPlayer(
+            id: i + 1,
+            tournamentId: id,
+            name: competition.players[i],
+            elo: competition.initialElo[competition.players[i]],
+          ),
+      ];
+      final settings =
+          competition.chessSettings ??
+          ChessSettings(rounds: ChessSettings.suggestedRounds(records.length));
+      (chessStore! as MemoryChessStore).register(id, [
+        for (final p in records)
+          ChessPlayer(id: p.id, name: p.name, elo: p.elo),
+      ], settings);
+      competition
+        ..id = id
+        ..chessSettings = settings
+        ..replacePlayers(records);
+    }
     if (!_disposed) add(competition);
   }
 
@@ -106,16 +168,38 @@ class PreviewSession extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> addPlayer(CompetitionPreview competition, String name) async {
+  Future<void> addPlayer(
+    CompetitionPreview competition,
+    String name, {
+    int? elo,
+  }) async {
     if (competition.finished) throw StateError('Tournament is completed');
-    if (repository == null) {
+    if (repository == null &&
+        competition.chess &&
+        competition.id != null &&
+        chessStore is MemoryChessStore) {
+      final records = competition.playerRecords;
+      final player = TournamentPlayer(
+        id: records.fold(0, (max, p) => p.id > max ? p.id : max) + 1,
+        tournamentId: competition.id!,
+        name: name.trim(),
+        elo: elo,
+      );
+      (chessStore! as MemoryChessStore).addPlayer(
+        competition.id!,
+        ChessPlayer(id: player.id, name: player.name, elo: elo),
+      );
+      competition.replacePlayers([...records, player]);
+    } else if (repository == null) {
       if (!competition.players.any(
         (p) => p.toLowerCase() == name.trim().toLowerCase(),
       )) {
         competition.players.add(name.trim());
       }
     } else {
-      final player = await repository!.addPlayer(competition.id!, name);
+      final player = competition.chess
+          ? await repository!.addChessPlayer(competition.id!, name, elo)
+          : await repository!.addPlayer(competition.id!, name);
       competition.replacePlayers([...competition.playerRecords, player]);
     }
     if (!_disposed) notifyListeners();
@@ -209,7 +293,15 @@ class PreviewSession extends ChangeNotifier {
     competition.drawPoints = drawPoints ?? competition.drawPoints;
     competition.lossPoints = lossPoints ?? competition.lossPoints;
     try {
-      if (repository != null) await repository!.update(competition);
+      if (repository != null) {
+        await repository!.update(competition);
+      } else if (competition.chess &&
+          competition.finished &&
+          !oldFinished &&
+          competition.id != null &&
+          chessStore is MemoryChessStore) {
+        (chessStore! as MemoryChessStore).finish(competition.id!);
+      }
     } catch (_) {
       competition.winnerOnly = oldRules.$1;
       competition.showStats = oldRules.$2;

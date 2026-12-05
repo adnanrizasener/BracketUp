@@ -1,9 +1,13 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../app/navigation/app_navigation.dart';
 import '../../shared/widgets/app_button.dart';
 import '../../shared/widgets/app_scaffold.dart';
 import '../../shared/widgets/competition_widgets.dart';
+import '../chess/domain/chess_settings.dart';
+import '../chess/presentation/chess_settings_screen.dart';
 import '../competition/presentation/preview_session.dart';
 
 class _Draft {
@@ -17,6 +21,21 @@ class _Draft {
   bool winnerOnly = false;
   bool showStats = true;
   final List<String> players = [];
+
+  /// Chess: null rounds means "recommended for the player count".
+  int? chessRounds;
+  ChessPairingMode pairingMode = ChessPairingMode.random;
+  List<ChessTieBreak> tieBreaks = ChessSettings.defaultTieBreaks;
+  final Map<String, int> elo = {};
+  bool get chess => game == 'Chess';
+  ChessSettings chessSettings(int drawSeed) => ChessSettings(
+    rounds: chessRounds ?? ChessSettings.suggestedRounds(players.length),
+    pairingMode: pairingMode,
+    tieBreaks: tieBreaks,
+    drawSeed: drawSeed,
+  );
+  List<String> get chessErrors =>
+      chess ? chessSettings(0).validate(players.length) : const [];
   bool get dirty => game != null || name.isNotEmpty || players.isNotEmpty;
 }
 
@@ -105,6 +124,16 @@ class _WizardStepState extends State<_WizardStep> {
   }
 
   Future<void> _addPlayer() async {
+    if (draft.chess) {
+      final entry = await askChessPlayer(context, draft.players);
+      if (entry != null && mounted) {
+        setState(() {
+          draft.players.add(entry.$1);
+          if (entry.$2 != null) draft.elo[entry.$1] = entry.$2!;
+        });
+      }
+      return;
+    }
     final name = await askPlayerName(context, draft.players);
     if (name != null && mounted) setState(() => draft.players.add(name));
   }
@@ -123,6 +152,10 @@ class _WizardStepState extends State<_WizardStep> {
       winPoints: draft.winPoints,
       drawPoints: draft.drawPoints,
       lossPoints: draft.lossPoints,
+      chessSettings: draft.chess
+          ? draft.chessSettings(math.Random().nextInt(1 << 31))
+          : null,
+      initialElo: draft.chess ? draft.elo : null,
     );
     try {
       await widget.onCreate(competition);
@@ -162,7 +195,10 @@ class _WizardStepState extends State<_WizardStep> {
         onNext: _saving
             ? null
             : widget.step == 4
-            ? (draft.players.length >= draft.teamSize * 2 ? _create : null)
+            ? (draft.players.length >= draft.teamSize * 2 &&
+                      draft.chessErrors.isEmpty
+                  ? _create
+                  : null)
             : _next,
       ),
       children: [
@@ -266,11 +302,18 @@ class _WizardStepState extends State<_WizardStep> {
             onChanged: (value) => setState(() => draft.showStats = value),
           ),
       ],
-      if (draft.game == 'Chess') ...[
-        const ChoiceCard(title: 'Swiss', subtitle: 'Rounds and board pairings'),
-        const ChoiceCard(
-          title: 'Tie-breaks',
-          subtitle: 'Buchholz • Sonneborn–Berger',
+      if (draft.chess) ...[
+        const SectionTitle('Rounds'),
+        ChessRoundsField(
+          value: draft.chessRounds,
+          allowRecommended: true,
+          onChanged: (value) => setState(() => draft.chessRounds = value),
+        ),
+        ChessRulesFields(
+          pairingMode: draft.pairingMode,
+          tieBreaks: draft.tieBreaks,
+          onPairingMode: (mode) => setState(() => draft.pairingMode = mode),
+          onTieBreaks: (order) => setState(() => draft.tieBreaks = order),
         ),
       ],
       InfoPanel(
@@ -278,15 +321,33 @@ class _WizardStepState extends State<_WizardStep> {
             ? 'No fixtures, minimum matches or required champion. Statistics are optional.'
             : draft.format == 'Knockout'
             ? 'Winners advance through the elimination bracket.'
+            : draft.chess
+            ? 'Simplified Swiss: win 1, draw ½, loss 0, bye 1. No repeat pairings. The round count is checked against the number of players.'
             : 'Rules lock once the first match is saved. Team assignment is chosen per match.',
       ),
     ],
     _ => [
       for (final name in draft.players)
-        PlayerTile(
-          name: name,
-          onRemove: () => setState(() => draft.players.remove(name)),
-        ),
+        if (draft.chess)
+          ChoiceCard(
+            title: name,
+            subtitle: draft.elo[name] == null
+                ? 'Unrated'
+                : 'Elo ${draft.elo[name]}',
+            trailing: IconButton(
+              tooltip: 'Remove $name',
+              onPressed: () => setState(() {
+                draft.players.remove(name);
+                draft.elo.remove(name);
+              }),
+              icon: const Icon(Icons.close),
+            ),
+          )
+        else
+          PlayerTile(
+            name: name,
+            onRemove: () => setState(() => draft.players.remove(name)),
+          ),
       if (draft.players.isEmpty)
         const InfoPanel('Add players to your competition.'),
       AppButton(
@@ -298,6 +359,15 @@ class _WizardStepState extends State<_WizardStep> {
         '${draft.game} • ${draft.teamSize}v${draft.teamSize} • ${draft.format}\n'
         '${draft.players.length} players • At least ${draft.teamSize * 2} required',
       ),
+      if (draft.chess && draft.players.length >= ChessSettings.minPlayers)
+        InfoPanel(
+          '${draft.chessSettings(0).rounds} rounds'
+          '${draft.chessRounds == null ? ' (recommended)' : ''} • '
+          '${draft.pairingMode == ChessPairingMode.elo ? 'Elo seeding' : 'Random draw'} • '
+          'Tie-breaks: ${ChessSettings.tieBreakLabel(draft.tieBreaks)}',
+        ),
+      if (draft.players.length >= ChessSettings.minPlayers)
+        for (final error in draft.chessErrors) InfoPanel(error),
     ],
   };
 

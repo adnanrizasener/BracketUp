@@ -384,6 +384,78 @@ void main() {
     chess.dispose();
   });
 
+  test(
+    'active and archived deletion remove chess rounds, byes and results',
+    () async {
+      final db = await database.database;
+      Future<void> expectNoChessRows(int id) async {
+        for (final table in [
+          'players',
+          'chess_settings',
+          'chess_rounds',
+          'chess_boards',
+          'chess_byes',
+        ]) {
+          expect(
+            await db.query(table, where: 'tournament_id = ?', whereArgs: [id]),
+            isEmpty,
+            reason: table,
+          );
+        }
+      }
+
+      final active = await create(5);
+      final activeChess = await controller(active);
+      expect(await activeChess.generateNextRound(), isNull);
+      expect(activeChess.currentRound!.bye, isNotNull);
+      expect(
+        await activeChess.saveResults(
+          1,
+          allWhiteWins(activeChess.currentRound!),
+        ),
+        isNull,
+      );
+      expect(await activeChess.generateNextRound(), isNull);
+
+      final archived = await create(
+        5,
+        settings: const ChessSettings(rounds: 1, drawSeed: 5),
+      );
+      final archivedChess = await controller(archived);
+      expect(await archivedChess.generateNextRound(), isNull);
+      expect(
+        await archivedChess.saveResults(
+          1,
+          allWhiteWins(archivedChess.currentRound!),
+        ),
+        isNull,
+      );
+      archived.finished = true;
+      await repo.update(archived);
+
+      // Each path only deletes tournaments in its own state.
+      await expectLater(
+        repo.deleteArchived(active.id!),
+        throwsA(isA<TournamentStorageException>()),
+      );
+      await expectLater(
+        repo.delete(archived.id!, activeOnly: true),
+        throwsA(isA<TournamentStorageException>()),
+      );
+
+      await repo.delete(active.id!, activeOnly: true);
+      await expectNoChessRows(active.id!);
+      expect((await store.load(archived.id!)).rounds, hasLength(1));
+
+      await repo.deleteArchived(archived.id!);
+      await expectNoChessRows(archived.id!);
+      expect(await repo.readAll(), isEmpty);
+      expect(await db.rawQuery('PRAGMA foreign_key_check'), isEmpty);
+      activeChess.dispose();
+      archivedChess.dispose();
+    },
+  );
+
   test('v3 to v4 migration keeps existing data and enables chess', () async {
     await database.close();
     final old = await databaseFactoryFfi.openDatabase(
@@ -425,6 +497,15 @@ void main() {
       players: ['A', 'B', 'C'],
     );
     await old.insert('tournaments', {'id': 8, ...legacyChess.toMap()});
+    // A chess tournament without players must still migrate.
+    await old.insert('tournaments', {
+      'id': 9,
+      ...CompetitionPreview(
+        name: 'Empty Chess',
+        game: 'Chess',
+        format: 'Swiss',
+      ).toMap(),
+    });
     var id = 100;
     for (final (tournament, name) in [
       (7, 'Ada'),
@@ -476,6 +557,9 @@ void main() {
     expect(chessState.players.every((p) => p.elo == null), isTrue);
     expect(chessState.settings.rounds, ChessSettings.suggestedRounds(3));
     expect(chessState.rounds, isEmpty);
+    final empty = await store.load(9);
+    expect(empty.players, isEmpty);
+    expect(empty.settings.rounds, 1);
     final chess = ChessController(store: store, tournamentId: 8);
     await chess.load();
     expect(await chess.generateNextRound(), isNull);

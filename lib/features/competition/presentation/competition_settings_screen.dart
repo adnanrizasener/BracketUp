@@ -6,17 +6,27 @@ import '../../../shared/widgets/app_scaffold.dart';
 import '../../players/player_screens.dart';
 import 'preview_session.dart';
 import '../../../data/tournament_repository.dart';
+import '../../chess/application/chess_controller.dart';
+import '../../chess/presentation/chess_settings_screen.dart';
 
 class CompetitionSettingsScreen extends StatelessWidget {
   const CompetitionSettingsScreen({
     super.key,
     required this.competition,
     required this.session,
+    this.chess,
   });
   final CompetitionPreview competition;
   final PreviewSession session;
 
+  /// Present for chess tournaments: rules are the chess settings.
+  final ChessController? chess;
+
   Future<void> _editRules(BuildContext context) async {
+    if (competition.chess && chess?.ready == true) {
+      await openChessSettings(context, chess!);
+      return;
+    }
     if (competition.chess || competition.matches.isNotEmpty) {
       await showDialog<void>(
         context: context,
@@ -149,6 +159,7 @@ class CompetitionSettingsScreen extends StatelessWidget {
                   FinishCompetitionScreen(
                     competition: competition,
                     session: session,
+                    chess: chess,
                   ),
                 );
                 if (finished == true && context.mounted) Navigator.pop(context);
@@ -233,7 +244,9 @@ class CompetitionSettingsScreen extends StatelessWidget {
         ),
         ChoiceCard(
           title: 'Rules',
-          subtitle: competition.matches.isEmpty
+          subtitle: competition.chess
+              ? 'Rounds, pairing and tie-breaks'
+              : competition.matches.isEmpty
               ? 'Configured rules'
               : 'Locked after first match',
           onTap: competition.finished ? null : () => _editRules(context),
@@ -252,9 +265,23 @@ class FinishCompetitionScreen extends StatelessWidget {
     super.key,
     required this.competition,
     required this.session,
+    this.chess,
   });
   final CompetitionPreview competition;
   final PreviewSession session;
+  final ChessController? chess;
+
+  /// Chess: every generated game needs a result before finishing.
+  String? get _chessBlocker {
+    final controller = chess;
+    if (!competition.chess || controller == null) return null;
+    if (!controller.ready) return 'Chess data is loading.';
+    final round = controller.currentRound;
+    if (round != null && !round.complete) {
+      return 'Enter every result of round ${round.number} before finishing (${round.pendingGames} pending).';
+    }
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) => AppScaffold(
@@ -263,7 +290,7 @@ class FinishCompetitionScreen extends StatelessWidget {
     footer: PageActions(
       backLabel: 'Cancel',
       label: 'Finish',
-      onNext: competition.finished
+      onNext: competition.finished || _chessBlocker != null
           ? null
           : () async {
               try {
@@ -291,6 +318,14 @@ class FinishCompetitionScreen extends StatelessWidget {
         const InfoPanel('Free Play has no required champion.'),
       if (competition.format == 'Knockout')
         const InfoPanel('The winner is determined by the elimination bracket.'),
+      if (competition.chess && chess != null && chess!.ready) ...[
+        InfoPanel(
+          '${chess!.generatedRounds} of ${chess!.totalRounds} rounds generated. '
+          '${chess!.allRoundsPlayed ? 'All rounds are complete.' : 'Finishing now ends the tournament early.'} '
+          'The champion is the leader of the final chess standings.',
+        ),
+        if (_chessBlocker != null) InfoPanel(_chessBlocker!),
+      ],
     ],
   );
 }

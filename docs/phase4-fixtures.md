@@ -82,5 +82,5 @@ in chess-integration.md; no chess implementation or existing chess file changed.
    and Season Tracker still allow manual add/edit/delete with existing scoring.
 9. Check a legacy manually scored league: manual edits work and generation is not
    offered. Verify both themes and Android back navigation on small screens.
-10. Open a saved Chess tournament: no new generated pairings or results; the
-    existing screens remain available with an engine-unavailable explanation.
+10. Open a saved Chess tournament: it never receives sports fixtures. Chess
+    rounds are paired by the Swiss engine described in chess-integration.md.

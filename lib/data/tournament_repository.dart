@@ -1,4 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:sqflite/sqflite.dart';
+
+import '../features/chess/data/sqlite_chess_store.dart';
+import '../features/chess/domain/chess_settings.dart';
 
 import 'tournament.dart';
 import 'fixture_schedule.dart';
@@ -31,7 +36,30 @@ class TournamentRepository {
         final saved = await db.transaction((tx) async {
           final id = await tx.insert('tournaments', tournament.toMap());
           for (final name in tournament.players) {
-            await _insertPlayer(tx, id, name);
+            await _insertPlayer(
+              tx,
+              id,
+              name,
+              elo: tournament.chess ? tournament.initialElo[name] : null,
+            );
+          }
+          if (tournament.chess) {
+            // Settings are written in the same transaction as the roster.
+            final settings =
+                tournament.chessSettings ??
+                ChessSettings(
+                  rounds: ChessSettings.suggestedRounds(
+                    tournament.players.length,
+                  ),
+                  drawSeed: math.Random().nextInt(1 << 31),
+                );
+            await SqliteChessStore.insertSettings(
+              tx,
+              id,
+              settings,
+              playerCount: tournament.players.length,
+            );
+            tournament.chessSettings = settings;
           }
           return (id, await _players(tx, id));
         });
@@ -119,6 +147,13 @@ class TournamentRepository {
             );
           }
           if (tournament.finished &&
+              stored['game'] == 'Chess' &&
+              await SqliteChessStore.hasPendingResults(tx, tournament.id!)) {
+            throw StateError(
+              'Enter every result of the current round before finishing.',
+            );
+          }
+          if (tournament.finished &&
               tournament.format == 'Knockout' &&
               history.any((m) => m.fixture) &&
               !_bracketComplete(history)) {
@@ -189,12 +224,15 @@ class TournamentRepository {
   Future<int> _insertPlayer(
     DatabaseExecutor tx,
     int tournamentId,
-    String name,
-  ) async {
+    String name, {
+    int? elo,
+  }) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty || trimmed.length > 40) {
       throw ArgumentError('Invalid player name');
     }
+    final eloError = ChessSettings.validateElo(elo);
+    if (eloError != null) throw ArgumentError(eloError);
     if ((await _players(tx, tournamentId)).length >= 32) {
       throw StateError('Maximum 32 players');
     }
@@ -202,23 +240,46 @@ class TournamentRepository {
       'tournament_id': tournamentId,
       'name': trimmed,
       'name_key': trimmed.toLowerCase(),
+      'elo': elo,
     });
   }
 
   Future<TournamentPlayer> addPlayer(int tournamentId, String name) =>
-      _run('add player', () async {
-        final db = await database.database;
-        return db.transaction((tx) async {
-          await _editable(tx, tournamentId);
-          await _unlockedRoster(tx, tournamentId);
-          final id = await _insertPlayer(tx, tournamentId, name);
-          return TournamentPlayer(
-            id: id,
-            tournamentId: tournamentId,
-            name: name.trim(),
-          );
-        });
-      });
+      _addPlayer(tournamentId, name, null);
+
+  /// Adds a chess player with an optional seeding rating.
+  Future<TournamentPlayer> addChessPlayer(
+    int tournamentId,
+    String name,
+    int? elo,
+  ) => _addPlayer(tournamentId, name, elo);
+
+  /// [elo] is only stored for chess tournaments (optional seeding rating).
+  Future<TournamentPlayer> _addPlayer(
+    int tournamentId,
+    String name,
+    int? elo,
+  ) => _run('add player', () async {
+    final db = await database.database;
+    return db.transaction((tx) async {
+      final tournament = await _editable(tx, tournamentId);
+      await _unlockedRoster(tx, tournamentId);
+      final chess = tournament['game'] == 'Chess';
+      final id = await _insertPlayer(
+        tx,
+        tournamentId,
+        name,
+        elo: chess ? elo : null,
+      );
+      if (chess) await SqliteChessStore.bumpRevision(tx, tournamentId);
+      return TournamentPlayer(
+        id: id,
+        tournamentId: tournamentId,
+        name: name.trim(),
+        elo: chess ? elo : null,
+      );
+    });
+  });
 
   Future<void> renamePlayer(int tournamentId, int playerId, String name) =>
       _run('rename player', () async {
@@ -481,6 +542,9 @@ class TournamentRepository {
   Future<void> _unlockedRoster(DatabaseExecutor tx, int tournamentId) async {
     if ((await _history(tx, tournamentId)).any((m) => m.fixture)) {
       throw StateError('The roster is locked after fixture generation.');
+    }
+    if (await SqliteChessStore.hasRounds(tx, tournamentId)) {
+      throw StateError('The roster is locked after the first chess round.');
     }
   }
 

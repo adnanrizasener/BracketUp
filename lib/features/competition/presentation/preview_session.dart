@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import '../../../data/chess_integration.dart';
@@ -7,6 +9,7 @@ import '../../chess/data/memory_chess_store.dart';
 import '../../chess/data/sqlite_chess_store.dart';
 import '../../chess/domain/swiss_engine.dart';
 export '../../../data/tournament.dart';
+export '../../../data/tournament_backup.dart';
 
 class PreviewSession extends ChangeNotifier {
   PreviewSession({this.repository, ChessRoundStore? chessStore})
@@ -148,6 +151,45 @@ class PreviewSession extends ChangeNotifier {
         ..replacePlayers(records);
     }
     if (!_disposed) add(competition);
+  }
+
+  /// Backup file contents (pretty-printed JSON) of every saved competition.
+  Future<String> exportBackup() async {
+    final storage = repository;
+    if (storage == null) throw StateError('Tournament storage is unavailable');
+    return const JsonEncoder.withIndent('  ')
+        .convert(await storage.exportBackup());
+  }
+
+  /// Indexes of backup competitions that already exist here; the user picks
+  /// a [BackupConflictChoice] for each before [importBackup].
+  List<int> backupConflicts(TournamentBackup backup) {
+    final existing = {
+      for (final competition in competitions)
+        if (!competition.referenceData)
+          tournamentIdentity(
+            competition.name,
+            competition.game,
+            competition.format,
+          ),
+    };
+    return [
+      for (var i = 0; i < backup.tournaments.length; i++)
+        if (existing.contains(backup.tournaments[i].identity)) i,
+    ];
+  }
+
+  /// Imports in one transaction, then reloads the list. On failure nothing
+  /// was changed.
+  Future<BackupImportResult> importBackup(
+    TournamentBackup backup,
+    Map<int, BackupConflictChoice> choices,
+  ) async {
+    final storage = repository;
+    if (storage == null) throw StateError('Tournament storage is unavailable');
+    final result = await storage.importBackup(backup, choices);
+    await load();
+    return result;
   }
 
   Future<void> deleteCompetition(int id) =>

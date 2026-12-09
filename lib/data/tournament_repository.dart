@@ -3,11 +3,15 @@ import 'dart:math' as math;
 import 'package:sqflite/sqflite.dart';
 
 import '../features/chess/data/sqlite_chess_store.dart';
+import '../features/chess/domain/chess_round_validation.dart';
 import '../features/chess/domain/chess_settings.dart';
 
 import 'tournament.dart';
+import 'tournament_backup.dart';
 import 'fixture_schedule.dart';
 import 'tournament_database.dart';
+
+export 'tournament_backup.dart';
 
 class TournamentStorageException implements Exception {
   const TournamentStorageException(this.operation, this.cause);
@@ -176,24 +180,124 @@ class TournamentRepository {
 
   Future<void> deleteArchived(int id) => _delete(id, finished: true);
 
-  Future<void> _delete(
+  Future<void> _delete(int id, {required bool? finished}) =>
+      _run('delete', () async {
+        final db = await database.database;
+        await db.transaction((tx) async {
+          final count = await _deleteRows(tx, id, finished: finished);
+          if (finished != null && count != 1) {
+            throw StateError('Tournament is missing or its status has changed');
+          }
+        });
+      });
+
+  static Future<int> _deleteRows(
+    DatabaseExecutor tx,
     int id, {
-    required bool? finished,
-  }) => _run('delete', () async {
+    bool? finished,
+  }) async {
+    // Remove player references before the tournament cascades to its roster.
+    await tx.delete('matches', where: 'tournament_id = ?', whereArgs: [id]);
+    return tx.delete(
+      'tournaments',
+      where: finished == null ? 'id = ?' : 'id = ? AND finished = ?',
+      whereArgs: [id, if (finished != null) finished ? 1 : 0],
+    );
+  }
+
+  /// Every tournament as backup JSON data (see [TournamentBackup]).
+  Future<Map<String, Object?>> exportBackup() => _run('export', () async {
     final db = await database.database;
-    await db.transaction((tx) async {
-      // Remove player references before the tournament cascades to its roster.
-      await tx.delete('matches', where: 'tournament_id = ?', whereArgs: [id]);
-      final count = await tx.delete(
-        'tournaments',
-        where: finished == null ? 'id = ?' : 'id = ? AND finished = ?',
-        whereArgs: [id, if (finished != null) finished ? 1 : 0],
-      );
-      if (finished != null && count != 1) {
-        throw StateError('Tournament is missing or its status has changed');
+    return db.transaction(TournamentBackup.export);
+  });
+
+  /// Imports [backup] in one transaction: either every tournament is written
+  /// (and the replaced ones removed) or nothing changes. A tournament that
+  /// matches an existing one (see [tournamentIdentity]) follows its entry in
+  /// [choices], by index in the backup; without one it is skipped.
+  Future<BackupImportResult> importBackup(
+    TournamentBackup backup,
+    Map<int, BackupConflictChoice> choices,
+  ) => _run('import', () async {
+    final db = await database.database;
+    return db.transaction((tx) async {
+      final existing = <String, List<int>>{};
+      for (final row in await tx.query('tournaments')) {
+        final key = tournamentIdentity(
+          row['name'] as String,
+          row['game'] as String,
+          row['format'] as String,
+        );
+        (existing[key] ??= []).add(row['id'] as int);
       }
+      final replaced = <int>{};
+      final added = <(int, BackupTournament)>[];
+      var skipped = 0;
+      for (var i = 0; i < backup.tournaments.length; i++) {
+        final tournament = backup.tournaments[i];
+        final matches = existing[tournament.identity] ?? const <int>[];
+        final choice = matches.isEmpty
+            ? null
+            : choices[i] ?? BackupConflictChoice.skip;
+        if (choice == BackupConflictChoice.skip) {
+          skipped++;
+          continue;
+        }
+        if (choice == BackupConflictChoice.replace) {
+          for (final id in matches) {
+            if (replaced.add(id)) await _deleteRows(tx, id);
+          }
+        }
+        final name = choice == BackupConflictChoice.keepBoth
+            ? _importedName(tournament.name)
+            : null;
+        added.add((
+          await TournamentBackup.insert(tx, tournament, name: name),
+          tournament,
+        ));
+      }
+      // Read every new tournament back the way the app will, so data the
+      // screens cannot use is rejected now instead of failing later.
+      for (final (id, tournament) in added) {
+        final rows = await tx.query(
+          'tournaments',
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        try {
+          await _hydrate(tx, rows.single);
+        } on Object {
+          throw BackupFormatException(
+            'The backup file is damaged ("${tournament.name}" cannot be read).',
+          );
+        }
+        if (tournament.game == 'Chess') {
+          final state = await SqliteChessStore.read(tx, id);
+          final error = ChessRoundValidation.history([
+            for (final player in state.players) player.id,
+          ], state.rounds);
+          if (error != null) {
+            throw BackupFormatException(
+              'The backup file is damaged ("${tournament.name}": $error)',
+            );
+          }
+        }
+      }
+      return BackupImportResult(
+        imported: added.length,
+        skipped: skipped,
+        replaced: replaced.length,
+      );
     });
   });
+
+  static String _importedName(String name) {
+    const suffix = ' (imported)';
+    final base = name.trim();
+    return base.length + suffix.length <= 60
+        ? '$base$suffix'
+        : '${base.substring(0, 60 - suffix.length).trimRight()}$suffix';
+  }
 
   Future<List<TournamentPlayer>> _players(
     DatabaseExecutor tx,

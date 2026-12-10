@@ -1,17 +1,70 @@
-# bracketup
+# BracketUp
 
-A new Flutter project.
+Okullar için ücretsiz turnuva yönetimi ve satranç eşleştirme uygulaması.
 
-## Getting Started
+BracketUp ile arkadaşlar arası maçları, okul liglerini ve satranç turnuvalarını
+kolayca oluşturup takip edebilirsiniz. Uygulama tamamen çevrimdışı çalışır:
+hesap, sunucu veya internet bağlantısı gerekmez; tüm veriler cihazınızda
+(web sürümünde tarayıcınızda) kalır.
 
-This project is a starting point for a Flutter application.
+- **Web sürümü:** https://adnanrizasener.github.io/BracketUp/
+- **Android APK:** [BracketUp-v1.0.0.apk](https://github.com/adnanrizasener/BracketUp/releases/download/v1.0.0/BracketUp-v1.0.0.apk)
+  ([tüm sürümler](https://github.com/adnanrizasener/BracketUp/releases))
 
-A few resources to get you started if this is your first Flutter project:
+## Özellikler
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+- **Oyunlar:** Futbol, basketbol, satranç ve kendi tanımladığınız özel oyunlar
+- **Formatlar:** Lig, round robin, eleme, sezon takibi ve serbest oyun
+- **Satranç İsviçre sistemi:** Puan gruplarına göre eşleştirme, renk dengesi,
+  Elo veya kura ile başlangıç sırası, Buchholz ve Sonneborn-Berger
+  eşitlik bozucuları
+- **Doğru bay sistemi:** Tek sayıda oyuncu veya takımda bay'lar adil dağıtılır;
+  aynı oyuncu listesi her zaman aynı fikstürü üretir
+- **Otomatik puan durumu:** Sıralama, girilen maç sonuçlarından her seferinde
+  yeniden hesaplanır
+- **Çevrimdışı çalışma:** İnternet gerekmez
+- **Yedekleme:** Ayarlar → Dışa/İçe Aktar ile turnuvaları JSON dosyası olarak
+  yedekleyip geri yükleyebilirsiniz
+- **Açık ve koyu tema**
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## APK kurulumu (Android)
+
+1. [BracketUp-v1.0.0.apk](https://github.com/adnanrizasener/BracketUp/releases/download/v1.0.0/BracketUp-v1.0.0.apk)
+   dosyasını telefonunuza indirin.
+2. İndirilen dosyaya dokunun.
+3. "Bilinmeyen uygulamaları yükle" izni istenirse, dosyayı açtığınız
+   uygulamaya (ör. tarayıcı veya Dosyalar) izin verin.
+4. **Yükle**'ye dokunun ve kurulum bitince BracketUp'ı açın.
+
+## Ekip
+
+- Adnan Rıza Şener ([@adnanrizasener](https://github.com/adnanrizasener))
+- Gökhan Demir ([@gokhandemirr](https://github.com/gokhandemirr))
+
+## Geliştiriciler için
+
+Gereksinim: [Flutter](https://docs.flutter.dev/get-started/install) (stable
+kanal). Android için Android SDK, web için Chrome gerekir.
+
+```sh
+flutter pub get                          # bağımlılıkları kur
+flutter run                              # bağlı Android cihazda/emülatörde çalıştır
+flutter run -d chrome --web-port 8080    # tarayıcıda çalıştır
+flutter test                             # testleri çalıştır
+```
+
+Web'de veriler tarayıcının IndexedDB'sinde, adres (port dahil) bazında tutulur;
+verilerinizi kaybetmemek için hep aynı portu kullanın.
+
+Diğer komutlar:
+
+```sh
+flutter analyze                # lint kontrolü
+dart format lib test           # kod biçimlendirme
+flutter build apk --release    # Android APK
+flutter build web              # web derlemesi
+```
+
+Mimari ve veri katmanı ayrıntıları için [`docs/`](docs/) klasörüne bakın.
+`main` dalına yapılan her push, GitHub Actions ile test edilip web sürümü
+olarak GitHub Pages'e yayınlanır.

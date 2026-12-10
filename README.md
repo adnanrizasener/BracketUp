@@ -40,6 +40,7 @@ hesap, sunucu veya internet bağlantısı gerekmez; tüm veriler cihazınızda
 
 - Adnan Rıza Şener ([@adnanrizasener](https://github.com/adnanrizasener))
 - Gökhan Demir ([@gokhandemirr](https://github.com/gokhandemirr))
+- Berat Fatih Ekmekçi ([@yakupoguzekmekci](https://github.com/yakupoguzekmekci))
 
 ## Geliştiriciler için
 

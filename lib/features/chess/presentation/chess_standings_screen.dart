@@ -47,22 +47,43 @@ class ChessStandingsTable extends StatelessWidget {
   const ChessStandingsTable({super.key, required this.rows});
   final List<ChessStanding> rows;
 
+  // Wide windows add games played, byes and the starting rank (the final
+  // fallback after the tie-breaks).
   @override
-  Widget build(BuildContext context) => AppTable(
-    headers: const ['#', 'Player', 'Pts', 'Elo', 'W', 'D', 'L', 'BH', 'SB'],
-    rows: [
-      for (final row in rows)
-        [
-          '${row.rank}',
-          row.player.name,
-          formatChessPoints(row.points),
-          row.player.elo?.toString() ?? '—',
-          '${row.wins}',
-          '${row.draws}',
-          '${row.losses}',
-          formatChessPoints(row.buchholz),
-          formatChessPoints(row.sonnebornBerger),
-        ],
-    ],
-  );
+  Widget build(BuildContext context) {
+    final wide = AppLayout.isWide(context);
+    return AppTable(
+      headers: [
+        '#',
+        'Player',
+        'Pts',
+        'Elo',
+        if (wide) 'G',
+        'W',
+        'D',
+        'L',
+        if (wide) 'Bye',
+        'BH',
+        'SB',
+        if (wide) 'Start',
+      ],
+      rows: [
+        for (final row in rows)
+          [
+            '${row.rank}',
+            row.player.name,
+            formatChessPoints(row.points),
+            row.player.elo?.toString() ?? '—',
+            if (wide) '${row.played}',
+            '${row.wins}',
+            '${row.draws}',
+            '${row.losses}',
+            if (wide) '${row.byes}',
+            formatChessPoints(row.buchholz),
+            formatChessPoints(row.sonnebornBerger),
+            if (wide) '${row.startingRank}',
+          ],
+      ],
+    );
+  }
 }

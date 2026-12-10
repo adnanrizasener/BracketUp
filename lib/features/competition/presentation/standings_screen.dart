@@ -16,15 +16,48 @@ class StandingsContent extends StatelessWidget {
     final ranked = calculated
         .where((row) => !competition.season || row.seasonEligible)
         .toList();
+    // Phones keep the compact columns; wide windows add the remaining totals
+    // (score columns only when results carry scores).
+    final wide = AppLayout.isWide(context);
+    final scores = wide && !competition.winnerOnly;
+    final columns = <(String, String Function(Standing))>[
+      ('P', (row) => '${row.played}'),
+      ('W', (row) => '${row.wins}'),
+      if (!free || scores) ('D', (row) => '${row.draws}'),
+      if (free || wide) ('L', (row) => '${row.losses}'),
+      if (scores) ...[
+        ('For', (row) => '${row.scored}'),
+        ('Agst', (row) => '${row.conceded}'),
+        (
+          '+/-',
+          (row) =>
+              row.difference > 0 ? '+${row.difference}' : '${row.difference}',
+        ),
+      ],
+      if (free)
+        ('Win %', (row) => '${(row.winRate * 100).round()}%')
+      else ...[
+        if (!competition.season || wide) ('Pts', (row) => '${row.points}'),
+        if (competition.season) ('PPM', (row) => row.ppm.toStringAsFixed(2)),
+      ],
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AppTable(
           headers: chess
               ? ['# Player', 'Pts', 'W', 'D', 'L']
-              : free
-              ? ['# Player', 'P', 'W', 'L', 'Win %']
-              : ['# Player', 'P', 'W', 'D', competition.season ? 'PPM' : 'Pts'],
+              : competition.referenceData
+              ? (free
+                    ? ['# Player', 'P', 'W', 'L', 'Win %']
+                    : [
+                        '# Player',
+                        'P',
+                        'W',
+                        'D',
+                        competition.season ? 'PPM' : 'Pts',
+                      ])
+              : ['# Player', for (final column in columns) column.$1],
           rows: competition.referenceData
               ? (chess
                     ? const [
@@ -57,16 +90,7 @@ class StandingsContent extends StatelessWidget {
                   for (var index = 0; index < ranked.length; index++)
                     [
                       '${index + 1} ${ranked[index].player.name}',
-                      '${ranked[index].played}',
-                      '${ranked[index].wins}',
-                      free
-                          ? '${ranked[index].losses}'
-                          : '${ranked[index].draws}',
-                      free
-                          ? '${(ranked[index].winRate * 100).round()}%'
-                          : competition.season
-                          ? ranked[index].ppm.toStringAsFixed(2)
-                          : '${ranked[index].points}',
+                      for (final column in columns) column.$2(ranked[index]),
                     ],
                 ],
         ),

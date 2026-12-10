@@ -4,6 +4,7 @@ import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
 
 import '../features/chess/domain/chess_settings.dart';
+import 'database_factory.dart';
 
 /// One application-owned connection. SQLite user_version tracks schema upgrades.
 class TournamentDatabase {
@@ -12,7 +13,7 @@ class TournamentDatabase {
 
   static const schemaVersion = 4;
   final DatabaseFactory? _factoryOverride;
-  DatabaseFactory get _factory => _factoryOverride ?? databaseFactory;
+  DatabaseFactory get _factory => _factoryOverride ?? platformDatabaseFactory;
   final String? databasePath;
   Future<Database>? _opening;
 

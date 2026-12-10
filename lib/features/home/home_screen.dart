@@ -61,7 +61,10 @@ class HomeScreen extends StatelessWidget {
                 ? null
                 : () => AppNavigation.open(
                     context,
-                    SettingsScreen(themeController: themeController),
+                    SettingsScreen(
+                      themeController: themeController,
+                      session: session,
+                    ),
                   ),
           ),
         ],

@@ -1,7 +1,27 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'app_button.dart';
 import 'app_card.dart';
+
+/// Phones use the full width. Wider windows (web, tablets) keep the content
+/// in a centred column; from [wideBreakpoint] tables may show extra columns.
+abstract final class AppLayout {
+  static const contentMaxWidth = 720.0;
+  static const gutter = 24.0;
+
+  /// Material's "expanded" window size class.
+  static const wideBreakpoint = 840.0;
+
+  static bool isWide(BuildContext context) =>
+      MediaQuery.sizeOf(context).width >= wideBreakpoint;
+
+  /// Side padding that centres the column while the scroll view keeps the
+  /// full window width (so the wheel and scrollbar work in the margins too).
+  static double sidePadding(double width) =>
+      math.max(gutter, (width - contentMaxWidth) / 2 + gutter);
+}
 
 class AppScaffold extends StatelessWidget {
   const AppScaffold({
@@ -21,51 +41,84 @@ class AppScaffold extends StatelessWidget {
   final bool showBack;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      automaticallyImplyLeading: false,
-      leading: showBack
-          ? BackButton(onPressed: () => Navigator.of(context).maybePop())
-          : null,
-      title: Text(title),
-      actions: actions,
-    ),
-    body: SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
-            children: [
-              if (subtitle != null) ...[
-                Text(subtitle!, style: Theme.of(context).textTheme.bodyMedium),
-                const SizedBox(height: 20),
+  Widget build(BuildContext context) {
+    final wide = AppLayout.isWide(context);
+    final back = showBack
+        ? BackButton(onPressed: () => Navigator.of(context).maybePop())
+        : null;
+    return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        // Wide windows align back button, title and actions with the content
+        // column; the bar's background still spans the window.
+        leading: wide ? null : back,
+        titleSpacing: wide ? 0 : null,
+        title: wide
+            ? Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: AppLayout.contentMaxWidth,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      children: [
+                        ?back,
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(title, overflow: TextOverflow.ellipsis),
+                        ),
+                        ...?actions,
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            : Text(title),
+        actions: wide ? null : actions,
+      ),
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final side = AppLayout.sidePadding(constraints.maxWidth);
+            return ListView(
+              padding: EdgeInsets.fromLTRB(side, 12, side, 24),
+              children: [
+                if (subtitle != null) ...[
+                  Text(
+                    subtitle!,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 20),
+                ],
+                for (final child in children) ...[
+                  child,
+                  const SizedBox(height: 12),
+                ],
               ],
-              for (final child in children) ...[
-                child,
-                const SizedBox(height: 12),
-              ],
-            ],
-          ),
+            );
+          },
         ),
       ),
-    ),
-    bottomNavigationBar: footer == null
-        ? null
-        : SafeArea(
-            top: false,
-            child: Center(
-              heightFactor: 1,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 640),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
-                  child: footer,
+      bottomNavigationBar: footer == null
+          ? null
+          : SafeArea(
+              top: false,
+              child: Center(
+                heightFactor: 1,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: AppLayout.contentMaxWidth,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
+                    child: footer,
+                  ),
                 ),
               ),
             ),
-          ),
-  );
+    );
+  }
 }
 
 class PageActions extends StatelessWidget {

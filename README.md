@@ -38,8 +38,13 @@ hesap, sunucu veya internet bağlantısı gerekmez; tüm veriler cihazınızda
 
 ## Ekip
 
-- Adnan Rıza Şener ([@adnanrizasener](https://github.com/adnanrizasener))
-- Gökhan Demir ([@gokhandemirr](https://github.com/gokhandemirr))
+BracketUp bir ders projesidir.
+
+Ders: 
+
+- Gökhan Demir (2303022013)
+- Adnan Rıza Şener (2303022067)
+- Berat Fatih Ekmekçi (2303022048)
 
 ## Geliştiriciler için
 
